@@ -168,14 +168,14 @@ Download latest config file and extract into your config directory
 _For MainNet_
 
 ```bash
-curl -k https://backup.mainnet.klever.org/config.mainnet.108.tar.gz \
+curl https://backup.mainnet.klever.org/config.mainnet.108.tar.gz \
     | tar -xz -C ./node
 ```
 
 _For TestNet_
 
 ```bash
-curl -k https://backup.testnet.klever.org/config.testnet.109.tar.gz \
+curl https://backup.testnet.klever.org/config.testnet.109.tar.gz \
     | tar -xz -C ./node
 ```
 
@@ -304,21 +304,65 @@ You can speed up your node's first synchronization by using the FullNode databas
 _For MainNet_
 
 ```bash
-curl -k https://backup.mainnet.klever.org/kleverchain.mainnet.latest.tar.gz \
+curl https://backup.mainnet.klever.org/kleverchain.mainnet.latest.tar.gz \
     | tar -xz -C ./node
 ```
 
 _For TestNet_
 
 ```bash
-curl -k https://backup.testnet.klever.org/kleverchain.testnet.latest.tar.gz   | tar -xz -C ./node
+curl https://backup.testnet.klever.org/kleverchain.testnet.latest.tar.gz   | tar -xz -C ./node
 ```
 
-You can also opt for using fast sync with `--start-in-epoch` flag. This will indicate node to download last epoch only and start sync from there.
+### Fast sync with `--start-in-epoch`
 
-After the first node run, the subsequent commands must remove the flag --start-in-epoch.
+Instead of restoring a backup, a node with an empty `db` folder can start from the current epoch: add `'--start-in-epoch'` to the first run command. The node downloads the start of the current epoch and the state at that point from its peers, then syncs from there. Remove the flag on later runs. A node that already has a database resumes from its last saved block.
 
-This flag is only for node initialization without a db, if the node already has a db, you just need to sync from the last block saved or delete the database and start from the last epoch info.
+With `--start-in-epoch` alone, the node accepts the epoch start block and state that most of its connected peers send, and logs a warning saying so. Use it for disposable observers. For a validator, or a node whose data others rely on (an exchange, an API backend), restore the backup above or start with a checkpoint.
+
+#### Start with a checkpoint
+
+`--start-in-epoch-checkpoint` pins the two epoch start blocks the node starts from to hashes taken from nodes you trust. The node still needs its peers to agree on those blocks, and refuses to start unless their hashes match. All the state it downloads is checked against them.
+
+The trusted nodes must have the `/block/epoch-start/{epoch}` route enabled. If their `api.yaml` predates it, add this under the `block` group:
+
+```yaml
+      - name: /epoch-start/:epoch
+        open: true
+```
+
+1. On at least two independent nodes you trust, read the current epoch, then its checkpoint:
+
+    ```bash
+    EPOCH=$(curl -s localhost:8080/node/status | grep -o '"klv_epoch_number":[0-9]*' | cut -d: -f2)
+    curl -s "localhost:8080/block/epoch-start/$EPOCH" | grep -o '"checkpoint":"[^"]*"' | cut -d'"' -f4
+    ```
+
+    The checkpoint has the form `<epoch>:<hash>:<prevHash>`. Every node you ask must return the same value. If they don't, stop and find out why. An empty result from the second command means the route is disabled on that node, or the node runs a version without it.
+
+2. With an empty `db` folder, run the first-run command with the checkpoint instead of `--start-in-epoch`:
+
+    ```bash
+    docker run -it --rm \
+        --name klever-node \
+        -v $(pwd)/node/config:/opt/klever-blockchain/config/node \
+        -v $(pwd)/node/db:/opt/klever-blockchain/db \
+        -v $(pwd)/node/logs:/opt/klever-blockchain/logs \
+        --network=host \
+        --entrypoint=/usr/local/bin/validator \
+        kleverapp/klever-go:latest \
+        '--log-save' '--start-in-epoch-checkpoint=<epoch>:<hash>:<prevHash>'
+    ```
+
+    Once the blocks are verified, the log shows `epoch start blocks match the checkpoint`. Later runs use the normal commands, without the flag.
+
+Do not leave either flag in the command of a long-running container, such as the background command with `--restart unless-stopped`. After more than about one epoch offline, the node bootstraps from the network again instead of resuming from its database: with `--start-in-epoch` it trusts the peer majority again, and with an old checkpoint it stops with `time is out`.
+
+<Note color="yellow">
+    **Start as soon as you have the checkpoint, at most 6 hours after reading it.** Peers keep the state the node needs only until epoch `<epoch>+2` begins. On MainNet that is 12 hours after `<epoch>` started, so 6 to 12 hours after you read it, and the node must finish downloading the state before then. After that the node stops with `time is out`: read a new checkpoint and start again with an empty `db` folder.
+</Note>
+
+If the node stops with `epoch start block does not match the start in epoch checkpoint`, the blocks its peers agreed on are not the ones your trusted nodes have. Do not fall back to `--start-in-epoch`: check the checkpoint and the peers your node connects to.
 
 
 ### Are You On Windows

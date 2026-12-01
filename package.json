@@ -66,6 +66,7 @@
       "@types/react": "19.2.14",
       "@types/react-dom": "19.2.3",
       "dpdm>glob": "^14.0.2",
+      "eslint>cross-spawn": "^7.1.2",
       "next>postcss": "^8.5.23",
       "postcss-selector-parser@6": "^6.1.5",
       "webpack": "^5.104.1"
