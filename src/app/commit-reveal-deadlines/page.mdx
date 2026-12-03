@@ -10,7 +10,7 @@ This page follows a tested example contract, [`contracts/examples/commit-reveal`
 
 Commit-reveal lets several participants choose a value without seeing the others' choices first. It is used for games such as rock-paper-scissors, sealed bids and shared random numbers. A round has two phases:
 
-1. **Commit.** Each player submits `hash(secret value + salt)`. The value cannot be read from the hash.
+1. **Commit.** Each player submits a hash of the value and a secret salt. The value cannot be read from the hash. The exact encoding matters: see [An unambiguous commitment](#an-unambiguous-commitment).
 2. **Reveal.** Each player sends the value and the salt. The contract recomputes the hash and checks that it matches.
 
 A contract cannot force a player to reveal. This creates two problems:
@@ -42,7 +42,7 @@ The SDK exposes several clocks through `self.blockchain()` (see [API Functions](
 
 ### Timestamp
 
-A node only accepts a block whose timestamp falls inside that block's slot window: from `genesis + slot × 4 s` up to 4 seconds later. The block proposer can move the timestamp by at most one slot. For deadlines measured in minutes, this drift does not matter.
+A node only accepts a block whose timestamp falls inside that block's slot window: from `genesis + slot × 4 s` up to, but not including, 4 seconds later. The block proposer can therefore move the timestamp by less than 4 seconds. For deadlines measured in minutes, this drift does not matter.
 
 ### Round
 
@@ -67,7 +67,7 @@ The example contract runs a round in five steps:
 | 1 | `createRound(commit_secs, reveal_secs, bond, max_players)` | Stores **absolute** deadlines: `commit_deadline = now + commit_secs` and `reveal_deadline = commit_deadline + reveal_secs` |
 | 2 | `commit(round_id, hash)` | Payable. Takes **exactly the bond, in KLV**, during the commit phase only, once per address |
 | 3 | `reveal(round_id, value, salt)` | Accepted only between the two deadlines |
-| 4 | `finalize(round_id)` | Callable by **anyone** after `reveal_deadline`. Revealers get their bond back plus an equal share of the bonds of the players who did not reveal |
+| 4 | `finalize(round_id)` | Callable by **anyone** once `now >= reveal_deadline`. Revealers get their bond back plus an equal share of the bonds of the players who did not reveal |
 | 5 | `claim()` | Each player withdraws what was credited to them |
 
 ### Exact phase boundaries
@@ -120,12 +120,12 @@ If only the owner could settle a round, the owner could stall it. Because anyone
 
 `finalize` does not send KLV to the players. It credits a `claimable` balance, and each player withdraws their own with `claim()`. Sending to many addresses in one transaction is how a contract runs out of gas or reaches the per-transaction transfer limits. The example also caps a round at 100 players, so the loop in `finalize` has a known upper bound.
 
-`claim` clears the balance before it sends, so the same balance is never paid twice:
+`claim` reads and clears the balance in one step, before it sends, so the same balance is never paid twice:
 
 ```rust
-let amount = self.claimable(&caller).get();
+// `take` reads and clears in one step; a failing `require!` reverts both.
+let amount = self.claimable(&caller).take();
 require!(amount > 0u32, "nothing to claim");
-self.claimable(&caller).clear();
 self.send().direct_klv(&caller, &amount);
 ```
 
@@ -220,7 +220,7 @@ The example is kept simple for teaching. Weigh these limits before reusing it:
 
 ### Gas of `finalize`
 
-`finalize` is the only path that releases bonds, so a full round must settle in one transaction. Measured on a local devnet running klever-go `develop`, finalizing a 100-player round with 99 revealers used 65,219,618 gas, about one sixth of the 400,000,000 gas a transaction may use. The cost grows linearly with the number of players.
+`finalize` is the only path that releases bonds, so a full round must settle in one transaction. Measured on a local devnet running klever-go `develop`, finalizing a 100-player round with 99 revealers used 65,219,618 gas, about one sixth of the current per-transaction limit (`MaxGasPerTX`, a network parameter set by governance, 400,000,000). The cost grows linearly with the number of players.
 
 The scenario tests run with a dummy gas schedule and do not check this number. Measure again if you raise the player cap or add work to `finalize`. See [Gas and Fees](/smart-contracts/reference/gas) for how the VM charges gas.
 
@@ -239,7 +239,7 @@ Scenario tests move the clock with a `setState` step (see [Scenario JSON structu
 
 Setting the timestamp one second before and exactly at a deadline, and sending the same call at each, tests a boundary from both sides.
 
-The example's scenarios run on both the Rust VM and the Go VM. They cover:
+The example's scenarios can run on the Rust VM and on the Go VM, with one test command for each. They cover:
 
 - every deadline boundary;
 - a missing reveal and the split of its bond, including an odd remainder;
@@ -250,13 +250,30 @@ The example's scenarios run on both the Rust VM and the Go VM. They cover:
 - the ambiguous-split attack;
 - a cross-round replay.
 
-Run them from the SDK repository:
+### Rust VM
+
+From the SDK repository, this command runs the scenarios on the Rust VM only:
 
 ```bash
 cargo test -p commit-reveal
 ```
 
-The Go VM scenario tests need the `operator` binary on `PATH` and a feature flag:
+### Go VM
+
+The Go VM scenarios load the compiled contract from the example's `output` folder, which is not committed to the repository. Build the contract first. Install the wasm target once:
+
+```bash
+sc-meta install wasm32
+```
+
+Then build from the example's `meta` folder:
+
+```bash
+cd contracts/examples/commit-reveal/meta
+cargo run build
+```
+
+With the contract built and the `operator` binary on `PATH`, this command adds the Go VM scenarios:
 
 ```bash
 cargo test -p commit-reveal --features klever-sc-scenario/run-go-tests
