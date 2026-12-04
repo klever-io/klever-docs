@@ -2,56 +2,69 @@ name: Check Links
 
 on:
   schedule:
-    - cron: '0 0 * * 0'  # Weekly on Sunday at midnight
+    - cron: '0 0 * * 0' # Weekly on Sunday at midnight
   workflow_dispatch:
   pull_request:
     paths:
       - '**/*.mdx'
       - '**/*.md'
 
+permissions:
+  contents: read
+
 jobs:
   check-links:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '24'
-    
-    - name: Install pnpm
-      uses: pnpm/action-setup@v4
-    
-    - name: Install dependencies
-      run: pnpm install --frozen-lockfile
-    
-    - name: Build site
-      run: pnpm build
-    
-    - name: Start server
-      run: |
-        pnpm start &
-        sleep 10  # Wait for server to start
-    
-    - name: Check for broken links
-      uses: lycheeverse/lychee-action@v1
-      with:
-        args: >
-          --verbose
-          --no-progress
-          --base http://localhost:3000
-          --exclude-mail
-          --exclude-tel
-          --exclude localhost:3000/api
-          --accept 200,204,301,302,303
-          http://localhost:3000
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    
-    - name: Upload link check results
-      if: failure()
-      uses: actions/upload-artifact@v4
-      with:
-        name: link-checker-report
-        path: lychee-out.md
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build site
+        run: pnpm build
+
+      - name: Start server
+        run: |
+          pnpm start &
+          sleep 10  # Wait for server to start
+
+      - name: Check for broken links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        # On v1 lychee exited on the unknown --exclude-tel flag and the step
+        # still passed, so links were never actually checked. On v2 it checks
+        # them: mail and tel links are skipped by default (--exclude-mail is
+        # gone, --exclude-tel never existed) and --base is now --base-url.
+        # The job stays non-blocking as before: v2 defaults fail and
+        # failIfEmpty to true, so both are set to false; read the report in
+        # the job summary.
+        with:
+          args: >
+            --verbose
+            --no-progress
+            --base-url http://localhost:3000
+            --exclude localhost:3000/api
+            --accept 200,204,301,302,303
+            http://localhost:3000
+          fail: false
+          failIfEmpty: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload link check results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: link-checker-report
+          # lychee-action writes its report here (also the v1 default).
+          path: lychee/out.md
