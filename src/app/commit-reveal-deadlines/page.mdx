@@ -1,0 +1,297 @@
+# Commit-Reveal: Reveal Deadlines and Missing Reveals
+
+### How to set deadlines in a commit-reveal contract on the Klever VM, what to do when a player never reveals, and how to build a commitment that cannot be reinterpreted.
+
+This page follows a tested example contract, [`contracts/examples/commit-reveal`](https://github.com/klever-io/klever-vm-sdk-rs/tree/master/contracts/examples/commit-reveal) in the Klever VM SDK. The same material is available as an article on the [Klever forum](https://forum.klever.org/t/reveal-deadlines-in-commit-reveal-contracts-on-the-klever-vm/4595).
+
+---
+
+## The problem
+
+Commit-reveal lets several participants choose a value without seeing the others' choices first. It is used for games such as rock-paper-scissors, sealed bids and shared random numbers. A round has two phases:
+
+1. **Commit.** Each player submits a hash of the value and a secret salt. The value cannot be read from the hash. The exact encoding matters: see [An unambiguous commitment](#an-unambiguous-commitment).
+2. **Reveal.** Each player sends the value and the salt. The contract recomputes the hash and checks that it matches.
+
+A contract cannot force a player to reveal. This creates two problems:
+
+- **A blocked round.** If the round waits for every player, one player who goes offline blocks it forever.
+- **The last revealer's advantage.** The player who reveals last has already seen every other value. A player who sees they are losing has a reason not to reveal.
+
+A commit-reveal contract therefore needs three things:
+
+| Requirement | What it prevents |
+| --- | --- |
+| A **deadline** after which the round ends without the missing reveals | A round blocked by one player |
+| A **cost for not revealing** | Quitting as the winning move |
+| A way to **settle the round that nobody can block** | A round stalled by its owner |
+
+---
+
+## Time in the Klever VM
+
+The VM never runs code on its own at a given time. It has no timers and no scheduled calls. A deadline is a value the contract stores when the round starts and checks the next time someone calls it.
+
+The SDK exposes several clocks through `self.blockchain()` (see [API Functions](/smart-contracts/reference/api-functions)):
+
+| Getter | Returns | Use for deadlines |
+| --- | --- | --- |
+| `get_block_timestamp()` | The block's Unix timestamp, in seconds | **Yes** |
+| `get_block_round()` | The slot number | Possible. It advances with time, but is less readable |
+| `get_block_nonce()` | The number of committed blocks | **No** |
+
+### Timestamp
+
+A node only accepts a block whose timestamp falls inside that block's slot window: from `genesis + slot × 4 s` up to, but not including, 4 seconds later. The block proposer can therefore move the timestamp by less than 4 seconds. For deadlines measured in minutes, this drift does not matter.
+
+### Round
+
+The round is the slot number. It advances with time, including when a slot produces no block, so it can also be used for deadlines. A value in seconds is easier to read and to reason about.
+
+### Nonce
+
+The nonce counts the blocks that were actually produced. Every missed slot makes it fall behind real time, and if the chain pauses, the nonce stops. A deadline of `nonce + 150` is not "10 minutes from now": it stretches by the number of blocks the network misses.
+
+### Timestamps in view queries
+
+When a view is queried (not called in a transaction), the VM uses the timestamp of the last committed block. A front end that checks "has the deadline passed?" through a view can be a few seconds behind. Only the check made inside the transaction counts, so label any off-chain deadline check as approximate.
+
+---
+
+## The pattern
+
+The example contract runs a round in five steps:
+
+| Step | Endpoint | Rule |
+| --- | --- | --- |
+| 1 | `createRound(commit_secs, reveal_secs, bond, max_players)` | Stores **absolute** deadlines: `commit_deadline = now + commit_secs` and `reveal_deadline = commit_deadline + reveal_secs` |
+| 2 | `commit(round_id, hash)` | Payable. Takes **exactly the bond, in KLV**, during the commit phase only, once per address |
+| 3 | `reveal(round_id, value, salt)` | Accepted only between the two deadlines |
+| 4 | `finalize(round_id)` | Callable by **anyone** once `now >= reveal_deadline`. Revealers get their bond back plus an equal share of the bonds of the players who did not reveal |
+| 5 | `claim()` | Each player withdraws what was credited to them |
+
+### Exact phase boundaries
+
+The phases have no gap and no overlap:
+
+```rust
+// commit
+require!(now < round.commit_deadline, "commit phase over");
+
+// reveal
+require!(
+    round.commit_deadline <= now && now < round.reveal_deadline,
+    "not in reveal phase"
+);
+
+// finalize
+require!(now >= round.reveal_deadline, "too early");
+```
+
+The example's tests check each boundary with a pair of calls one second apart, one accepted and one rejected. Changing any `<` to `<=`, or `>=` to `>`, makes them fail.
+
+### A bond forfeited to the revealers
+
+The bond removes the last revealer's advantage. A player who does not reveal loses their bond, and the players who did reveal receive it.
+
+- **Size the bond above the gain from aborting.** If a round's prize is larger than the bond, a losing player can still prefer to walk away. The bond is the only deterrent the contract has.
+- **Pay forfeits to the revealers, not to the owner.** Sending forfeited bonds to the contract owner would give the owner a reason to want players to fail.
+- **Assign the division remainder.** Integer division leaves a remainder. The example gives it to the first revealer in commit order, so no unit stays locked in the contract:
+
+```rust
+let share = &forfeit_total / &revealers;
+let mut remainder = &forfeit_total % &revealers;
+for player in players.iter() {
+    if self.has_revealed(round_id, &player) {
+        let payout = &round.bond + &share + &remainder;
+        remainder = BigUint::zero();
+        self.credit(&player, &payout);
+    }
+}
+```
+
+If nobody reveals, the example credits the whole pot to the contract owner. This is a design choice of the example; a contract can refund every player or burn the pot instead.
+
+### A permissionless `finalize`
+
+If only the owner could settle a round, the owner could stall it. Because anyone can call `finalize` once the reveal deadline has passed, the round always ends.
+
+### Pull payments with `claim`
+
+`finalize` does not send KLV to the players. It credits a `claimable` balance, and each player withdraws their own with `claim()`. Sending to many addresses in one transaction is how a contract runs out of gas or reaches the per-transaction transfer limits. The example also caps a round at 100 players, so the loop in `finalize` has a known upper bound.
+
+`claim` reads and clears the balance in one step, before it sends, so the same balance is never paid twice:
+
+```rust
+// `take` reads and clears in one step; a failing `require!` reverts both.
+let amount = self.claimable(&caller).take();
+require!(amount > 0u32, "nothing to claim");
+self.send().direct_klv(&caller, &amount);
+```
+
+---
+
+## An unambiguous commitment
+
+### The ambiguous-split attack
+
+A common first design is `keccak256(value ‖ salt)`, or `keccak256(value ‖ salt ‖ caller)` to stop a commitment from being copied, with a salt of "at least 32 bytes". **This encoding is broken.**
+
+The hash sees a stream of bytes. Nothing in it marks where `value` ends and `salt` begins. Take a commitment to `"rock"` with salt `S`:
+
+```
+value = "rock"   salt = S          →  bytes: r o c k S…
+value = "roc"    salt = "k" + S    →  bytes: r o c k S…   (same hash)
+value = "r"      salt = "ock" + S  →  bytes: r o c k S…   (same hash)
+```
+
+All three reveals pass the hash check. In a sealed-bid auction or a random-number round, an attacker commits to a chosen byte string, waits for the other reveals, and then picks the split of those bytes that wins. The commitment no longer commits to one value.
+
+A second problem: if the hash does not include the round, the same commitment is valid in **every** round. A value revealed in one round is still a valid commitment in another round that is taking commits.
+
+### The fixed-length preimage
+
+Give every field a fixed length except the last one, and bind the hash to the round, the contract and the player. The commitment is `keccak256` of these bytes, in this order:
+
+| Field | Length | Content |
+| --- | --- | --- |
+| `round_id` | 8 bytes | `u64`, big-endian |
+| `contract` | 32 bytes | The contract address |
+| `player` | 32 bytes | The address that calls `commit` and `reveal` |
+| `salt` | 32 bytes | Exactly 32 bytes |
+| `value` | The rest | Non-empty |
+
+```rust
+fn compute_commitment(
+    &self,
+    round_id: u64,
+    player: &ManagedAddress,
+    salt: &ManagedByteArray<Self::Api, SALT_LEN>,
+    value: &ManagedBuffer,
+) -> ManagedByteArray<Self::Api, 32> {
+    let mut preimage = ManagedBuffer::new_from_bytes(&round_id.to_be_bytes());
+    preimage.append(self.blockchain().get_sc_address().as_managed_buffer());
+    preimage.append(player.as_managed_buffer());
+    preimage.append(salt.as_managed_buffer());
+    preimage.append(value);
+    self.crypto().keccak256(&preimage)
+}
+```
+
+The preimage now splits into fields in only one way:
+
+- The salt is a `ManagedByteArray<32>`, so a salt of any other length is rejected when the arguments are decoded, before the endpoint runs.
+- The round id and the contract address make a commitment valid for one round of one contract.
+- The player address means nobody else can reveal a copied hash.
+
+The example's tests include the `"roc"` + `"k…"` attack and a commitment replayed in a second round. Both are rejected.
+
+### Salt and off-chain computation
+
+- **Keep the salt secret and random.** Use 32 random bytes per round and never reuse a salt. Without a strong salt, anyone can try every possible value (rock-paper-scissors has three) and read a commitment before the reveal.
+- **Compute the commitment locally.** The example exposes a `computeCommitment(round_id, player, salt, value)` view that returns the same hash, for tests and tooling. A view takes the secret as input: querying it sends the value and the salt to the node that answers, and calling it in a transaction publishes them on-chain. For real use, compute the hash in the client with the layout above.
+
+---
+
+## Pitfalls
+
+| Pitfall | What goes wrong | What the example does |
+| --- | --- | --- |
+| **Short phases** | Blocks are 4 seconds apart and slots can be missed. A 10-second reveal window can close before a player's transaction is included | Requires at least 60 seconds (15 blocks) per phase. Real rounds usually need minutes |
+| **Deadline overflow** | The wasm release build does not trap on integer overflow. `now + huge_value` can wrap and produce a deadline in the past, so a round could be finalized and still accept commits, locking those bonds | Uses `checked_add` and rejects the round with `phase too long` |
+| **Rounds that never end** | Without an upper bound, a round can have a reveal deadline centuries away and lock every bond committed to it | Caps each phase at 30 days |
+| **Empty values** | If "not revealed" is stored as an empty value, an empty reveal looks like no reveal and the player loses their bond for revealing | Rejects empty values with `empty value` |
+| **Storage cleanup** | Per-player data stays in storage after the round ends | `finalize` clears the commitments, the revealed values and the player list. It keeps the round's settings, so a second `finalize` is refused |
+| **Calls after settlement** | A bond accepted after `finalize` could never be paid out | Refuses `commit` and `reveal` on a finalized round. Timestamps never move backwards on chain, so this is defense in depth |
+
+Because `finalize` removes the stored values, the `valueRevealed(round_id, player, value)` events are the lasting record of what each player revealed.
+
+---
+
+## Trust limits
+
+The example is kept simple for teaching. Weigh these limits before reusing it:
+
+- **Upgradeable deployments.** The contract has an `#[upgrade]` endpoint. Deployed as upgradeable, the owner can replace the code and take every locked bond and every unclaimed balance. This is full custody of the funds, and it is the largest trust assumption in the example. Deploy the contract as non-upgradeable for real use, and state to users what the owner can do.
+- **Sybil seats.** Forfeited bonds go to the revealers, so a player who holds several addresses in one round gets back part of the bond their own address forfeits. With two of three seats, withholding one reveal costs half a bond, not a whole one. If that matters, send forfeits to a destination no player controls, such as a burn or a treasury.
+- **Open rounds.** Anyone can create a round and anyone can commit to it. A party that fills every seat and never reveals blocks the other players, and if that party is the contract owner, the no-reveal pot returns to them at `finalize`. If that matters, restrict who may commit (for example, with an allowlist set by the round's creator), or route a no-reveal pot away from the owner.
+- **Censorship near the deadline.** A reveal only counts if a block includes it before `reveal_deadline`. A validator who also plays, or a group of colluding validators, could leave other players' reveals out of the last blocks and collect their bonds. For rounds with real value, use a reveal phase of several minutes and reveal early.
+- **Round settings.** The deadlines, the bond and `max_players` are chosen by the round's creator, within the limits above. A player should read `getRound` before committing.
+
+### Gas of `finalize`
+
+`finalize` is the only path that releases bonds, so a full round must settle in one transaction. Measured on a local devnet running klever-go `develop`, finalizing a 100-player round with 99 revealers used 65,219,618 gas, about one sixth of the current per-transaction limit (`MaxGasPerTX`, a network parameter set by governance, 400,000,000). The cost grows linearly with the number of players.
+
+The scenario tests run with a dummy gas schedule and do not check this number. Measure again if you raise the player cap or add work to `finalize`. See [Gas and Fees](/smart-contracts/reference/gas) for how the VM charges gas.
+
+---
+
+## Testing deadlines
+
+Scenario tests move the clock with a `setState` step (see [Scenario JSON structure](/smart-contracts/testing/scenarios/JSON-structure)):
+
+```json
+{
+  "step": "setState",
+  "currentBlockInfo": { "blockTimestamp": "1600" }
+}
+```
+
+Setting the timestamp one second before and exactly at a deadline, and sending the same call at each, tests a boundary from both sides.
+
+The example's scenarios can run on the Rust VM and on the Go VM, with one test command for each. They cover:
+
+- every deadline boundary;
+- a missing reveal and the split of its bond, including an odd remainder;
+- a round where nobody reveals;
+- double claims and double finalize;
+- wrong, zero and non-KLV payments;
+- a full round;
+- the ambiguous-split attack;
+- a cross-round replay.
+
+### Rust VM
+
+From the SDK repository, this command runs the scenarios on the Rust VM only:
+
+```bash
+cargo test -p commit-reveal
+```
+
+### Go VM
+
+The Go VM scenarios load the compiled contract from the example's `output` folder, which is not committed to the repository. Build the contract first.
+
+The build uses `sc-meta`, the SDK's contract tool (see [Configuration and Tooling](/smart-contracts/config-and-tooling)). If it is not installed yet, install it with Cargo:
+
+```bash
+cargo install klever-sc-meta --locked
+```
+
+Install the wasm target once:
+
+```bash
+sc-meta install wasm32
+```
+
+Then build from the example's `meta` folder:
+
+```bash
+cd contracts/examples/commit-reveal/meta
+cargo run build
+```
+
+With the contract built and the `operator` binary on `PATH`, this command adds the Go VM scenarios:
+
+```bash
+cargo test -p commit-reveal --features klever-sc-scenario/run-go-tests
+```
+
+---
+
+## Resources
+
+- **Example contract:** [`contracts/examples/commit-reveal`](https://github.com/klever-io/klever-vm-sdk-rs/tree/master/contracts/examples/commit-reveal) in `klever-vm-sdk-rs` (`master`), with its endpoints, rules and scenarios.
+- **Forum article:** [Reveal deadlines in commit-reveal contracts on the Klever VM](https://forum.klever.org/t/reveal-deadlines-in-commit-reveal-contracts-on-the-klever-vm/4595).
+
+On-chain randomness beacons and native timers are not covered here.
