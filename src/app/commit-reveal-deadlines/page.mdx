@@ -260,7 +260,15 @@ cargo test -p commit-reveal
 
 ### Go VM
 
-The Go VM scenarios load the compiled contract from the example's `output` folder, which is not committed to the repository. Build the contract first. Install the wasm target once:
+The Go VM scenarios load the compiled contract from the example's `output` folder, which is not committed to the repository. Build the contract first.
+
+The build uses `sc-meta`, the SDK's contract tool (see [Configuration and Tooling](/smart-contracts/config-and-tooling)). If it is not installed yet, install it with Cargo:
+
+```bash
+cargo install klever-sc-meta --locked
+```
+
+Install the wasm target once:
 
 ```bash
 sc-meta install wasm32
