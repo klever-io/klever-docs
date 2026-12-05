@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 
 permissions:
+  # actions/stale saves its state between runs in the Actions cache and
+  # needs actions: write to delete the previous one.
+  actions: write
   issues: write
   pull-requests: write
 

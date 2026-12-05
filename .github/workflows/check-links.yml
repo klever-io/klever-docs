@@ -46,14 +46,16 @@ jobs:
         # them: mail and tel links are skipped by default (--exclude-mail is
         # gone, --exclude-tel never existed) and --base is now --base-url.
         # The job stays non-blocking as before: v2 defaults fail and
-        # failIfEmpty to true, so both are set to false; read the report in
-        # the job summary.
+        # failIfEmpty to true, so both are set to false. It checks the links
+        # on the home page only; lychee does not crawl the other pages.
+        # The exclude is anchored so it skips /api routes but not /api-and-sdk
+        # (args go through eval in the action, hence the single quotes).
         with:
           args: >
             --verbose
             --no-progress
             --base-url http://localhost:3000
-            --exclude localhost:3000/api
+            --exclude '^http://localhost:3000/api(/|$)'
             --accept 200,204,301,302,303
             http://localhost:3000
           fail: false
@@ -61,8 +63,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The report is also in the job summary; the artifact keeps a copy.
       - name: Upload link check results
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: link-checker-report
