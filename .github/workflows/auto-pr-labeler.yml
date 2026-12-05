@@ -12,41 +12,42 @@ jobs:
   label:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Label PR based on files changed
-      uses: actions/labeler@v5
-      with:
-        repo-token: "${{ secrets.GITHUB_TOKEN }}"
-        configuration-path: .github/labeler.yml
-    
-    - name: Add KLC label if branch contains KLC
-      if: contains(github.head_ref, 'KLC-')
-      uses: actions/github-script@v7
-      with:
-        script: |
-          const issueNumber = context.issue.number;
-          const klcMatch = context.payload.pull_request.head.ref.match(/KLC-(\d+)/);
-          
-          if (klcMatch) {
-            // Just add a generic "klever-jira" label instead of specific KLC numbers
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issueNumber,
-              labels: ['klever-jira']
-            });
-            
-            // Add KLC reference to PR title if not already present
-            const pr = context.payload.pull_request;
-            const klcRef = `[KLC-${klcMatch[1]}]`;
-            if (!pr.title.includes(klcRef)) {
-              await github.rest.pulls.update({
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Label PR based on files changed
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          repo-token: '${{ secrets.GITHUB_TOKEN }}'
+          configuration-path: .github/labeler.yml
+
+      - name: Add KLC label if branch contains KLC
+        if: contains(github.head_ref, 'KLC-')
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issueNumber = context.issue.number;
+            const klcMatch = context.payload.pull_request.head.ref.match(/KLC-(\d+)/);
+
+            if (klcMatch) {
+              // Just add a generic "klever-jira" label instead of specific KLC numbers
+              await github.rest.issues.addLabels({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                pull_number: issueNumber,
-                title: `${klcRef} ${pr.title}`
+                issue_number: issueNumber,
+                labels: ['klever-jira']
               });
+              
+              // Add KLC reference to PR title if not already present
+              const pr = context.payload.pull_request;
+              const klcRef = `[KLC-${klcMatch[1]}]`;
+              if (!pr.title.includes(klcRef)) {
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: issueNumber,
+                  title: `${klcRef} ${pr.title}`
+                });
+              }
             }
-          }
-    
