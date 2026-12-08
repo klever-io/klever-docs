@@ -281,11 +281,28 @@ cd contracts/examples/commit-reveal/meta
 cargo run build
 ```
 
-With the contract built and the `operator` binary on `PATH`, this command adds the Go VM scenarios:
+The Go VM scenarios are run by `operator`, the Klever [Operator](/node-operations#operator) CLI from [klever-go](https://github.com/klever-io/klever-go). The test runner starts it by name, so the binary must be on `PATH`. To build it from source on Linux or macOS, with Go installed:
+
+```bash
+git clone https://github.com/klever-io/klever-go
+cd klever-go
+make build-operator
+export PATH="$PWD/bin:$PATH"
+```
+
+The binary loads the VM library from `kvm/wasmer2` in the same repository. Add that folder to the library path, with `LD_LIBRARY_PATH` on Linux or `DYLD_LIBRARY_PATH` on macOS:
+
+```bash
+export LD_LIBRARY_PATH="$PWD/kvm/wasmer2:$LD_LIBRARY_PATH"
+```
+
+With the contract built and `operator` on `PATH`, this command adds the Go VM scenarios:
 
 ```bash
 cargo test -p commit-reveal --features klever-sc-scenario/run-go-tests
 ```
+
+If the runner does not find `operator`, it tries the legacy name `mandos-test` and the tests fail with ``Could not find `mandos-test`, aborting.`` That message means `operator` is not on `PATH`.
 
 ---
 
