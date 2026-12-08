@@ -120,7 +120,7 @@ const tx = await contract.invoke('buyItem', itemId, {
 const receipt = await tx.wait()
 ```
 
-The options object accepts `value` (a map of asset ID to amount), `nonce`, `fees`, `kdaFee`, `chainId`, `permissionId`, `sender` and `version`. `fees` is used only when the transaction is built offline, on a contract with no provider. A `data` key is accepted but has no effect, because the encoded call replaces it.
+The options object accepts `value` (a map of asset ID to amount), `nonce`, `fees`, `kdaFee`, `chainId`, `permissionId`, `sender` and `version`. `fees`, `chainId`, `version` and `kdaFee.amount` are used only when the transaction is built offline, on a contract with no provider. With a provider they are not sent to the node. A `data` key is accepted but has no effect, because the encoded call replaces it.
 
 The last argument is read as options only when it comes after every input the ABI declares for the function. If the function has optional or variadic inputs and you leave some out, pass them explicitly, or the options object is encoded as an argument.
 
@@ -509,13 +509,14 @@ try {
 }
 ```
 
-### TypeScript strict mode
+### TypeScript
 
-The examples on this page are written for readability. Under `strict`, three types need narrowing:
+The examples on this page are written for readability. In TypeScript, some of them need a cast or a check to compile:
 
 - `wait` is optional on `TransactionSubmitResult`, so call it as `tx.wait?.()` or check it first.
 - `deployTransaction` and the dynamic methods (`contract.balanceOf`) are typed `unknown`, so cast them before use. `call` and `invoke` are fully typed.
-- `provider.waitForTransaction()` returns `ITransactionResponse | null`, so handle `null` before passing the result on.
+- `provider.waitForTransaction()` returns `ITransactionResponse | null`, so handle `null` before using the result.
+- `getDeployedAddress`, `parseDeployReceipt` and `parseCallReceipt` take a `TransactionReceipt`, and the result of `waitForTransaction()` or `tx.wait()` is not assignable to it, because its `hash` is a plain `string`. Cast it: `receipt as unknown as TransactionReceipt`, with the type imported from `@klever/connect-contracts`.
 
 ## Differences from ethers.js
 
