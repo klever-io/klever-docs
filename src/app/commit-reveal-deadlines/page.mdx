@@ -92,9 +92,9 @@ The example's tests check each boundary with a pair of calls one second apart, o
 
 ### A bond forfeited to the revealers
 
-The bond removes the last revealer's advantage. A player who does not reveal loses their bond, and the players who did reveal receive it.
+The bond makes withholding a reveal costly. A player who does not reveal loses their bond, and the players who did reveal receive it. This deters the last revealer only when the amount they actually lose is larger than what they gain by withholding.
 
-- **Size the bond above the gain from aborting.** If a round's prize is larger than the bond, a losing player can still prefer to walk away. The bond is the only deterrent the contract has.
+- **Size the bond by the net loss.** The net loss of a player who withholds must be larger than the gain from aborting. The net loss can be smaller than the bond: a player who holds another seat in the round receives part of their own forfeited bond back through it (see [Trust limits](#trust-limits)). If a round's prize is larger than that net loss, a losing player can still prefer to walk away. The bond is the only deterrent the contract has.
 - **Pay forfeits to the revealers, not to the owner.** Sending forfeited bonds to the contract owner would give the owner a reason to want players to fail.
 - **Assign the division remainder.** Integer division leaves a remainder. The example gives it to the first revealer in commit order, so no unit stays locked in the contract:
 
@@ -114,7 +114,7 @@ If nobody reveals, the example credits the whole pot to the contract owner. This
 
 ### A permissionless `finalize`
 
-If only the owner could settle a round, the owner could stall it. Because anyone can call `finalize` once the reveal deadline has passed, the round always ends.
+If only the owner could settle a round, the owner could stall it. Once the reveal deadline has passed, anyone can submit `finalize`, so no single party can keep the round open. The contract does not settle on its own: the round is settled, and the claimable balances are credited, only after a `finalize` transaction succeeds.
 
 ### Pull payments with `claim`
 
@@ -290,10 +290,16 @@ make build-operator
 export PATH="$PWD/bin:$PATH"
 ```
 
-The binary loads the VM library from `kvm/wasmer2` in the same repository. Add that folder to the library path, with `LD_LIBRARY_PATH` on Linux or `DYLD_LIBRARY_PATH` on macOS:
+The binary loads the VM library from `kvm/wasmer2` in the same repository. Add that folder to the library path. On Linux:
 
 ```bash
 export LD_LIBRARY_PATH="$PWD/kvm/wasmer2:$LD_LIBRARY_PATH"
+```
+
+On macOS:
+
+```bash
+export DYLD_LIBRARY_PATH="$PWD/kvm/wasmer2:$DYLD_LIBRARY_PATH"
 ```
 
 With the contract built and `operator` on `PATH`, go back to the SDK repository in the same shell, so the exported variables still apply. This command then adds the Go VM scenarios:
