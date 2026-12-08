@@ -24,61 +24,64 @@ This package provides a comprehensive API for interacting with smart contracts o
 ### Deploy a Contract
 
 ```typescript
-import { readFileSync } from "fs";
-import { ContractFactory } from "@klever/connect-contracts";
-import { KleverProvider } from "@klever/connect-provider";
-import { NodeWallet } from "@klever/connect-wallet";
-import contractAbi from "./mycontract.abi.json";
+import { readFileSync } from 'fs'
+import { ContractFactory } from '@klever/connect-contracts'
+import { KleverProvider } from '@klever/connect-provider'
+import { NodeWallet } from '@klever/connect-wallet'
+import contractAbi from './mycontract.abi.json'
 
-const provider = new KleverProvider("testnet");
-const wallet = new NodeWallet(provider, process.env.PRIVATE_KEY);
-await wallet.connect();
+const provider = new KleverProvider('testnet')
+const wallet = new NodeWallet(provider, process.env.PRIVATE_KEY)
+await wallet.connect()
 
-const bytecode = readFileSync("./mycontract.wasm");
-const factory = new ContractFactory(contractAbi, bytecode, wallet);
+const bytecode = readFileSync('./mycontract.wasm')
+const factory = new ContractFactory(contractAbi, bytecode, wallet)
 
 // Constructor arguments are passed as individual arguments
-const pending = await factory.deploy("constructor", "args");
+const pending = await factory.deploy('constructor', 'args')
 
 // The address is only known after the deployment is confirmed
+// waitForTransaction resolves null when it times out
 const receipt = await provider.waitForTransaction(
   pending.deployTransaction.hash,
-);
-const contractAddress = ContractFactory.getDeployedAddress(receipt);
+)
+if (!receipt) throw new Error('Deployment was not confirmed in time')
 
-console.log("Contract deployed at:", contractAddress);
+const contractAddress = ContractFactory.getDeployedAddress(receipt)
+
+console.log('Contract deployed at:', contractAddress)
 ```
 
 ### Call Contract Functions
 
 ```typescript
-import { Contract } from "@klever/connect-contracts";
+import { Contract } from '@klever/connect-contracts'
 
-const contract = new Contract(contractAddress, contractAbi, wallet);
+const contract = new Contract(contractAddress, contractAbi, wallet)
 
 // Call mutable function (sends transaction)
-const tx = await contract.invoke("transfer", recipientAddress, 1000n);
-console.log("Transaction hash:", tx.hash);
+const tx = await contract.invoke('transfer', recipientAddress, 1000n)
+console.log('Transaction hash:', tx.hash)
 
 // Wait for confirmation
-const receipt = await tx.wait();
-console.log("Transaction confirmed!");
+const receipt = await tx.wait()
+console.log('Transaction confirmed!')
 
 // Call readonly function (query, no transaction)
-const balance = await contract.call("balanceOf", ownerAddress);
-console.log("Balance:", balance);
+const balance = await contract.call('balanceOf', ownerAddress)
+console.log('Balance:', balance)
 ```
 
 ### Parse Contract Events
 
 ```typescript
 // `receipt` is the result of tx.wait()
-const events = contract.parseEvents(receipt.logs);
+const events = contract.parseEvents(receipt.logs)
 
 for (const event of events) {
-  console.log(`Event: ${event.identifier}`);
-  console.log("Topics:", event.topics);
-  console.log("Data:", event.data);
+  console.log(`Event: ${event.identifier}`)
+  console.log('Topics:', event.topics)
+  console.log('Data:', event.data)
 }
 ```
 
@@ -103,29 +106,33 @@ Function arguments are always passed as individual arguments, in the order the A
 Call a mutable contract function (sends transaction). Requires a signer. Throws if the function is readonly.
 
 ```typescript
-// Simple call
-const tx = await contract.invoke("transfer", recipient, 1000n);
+import { parseKLV } from '@klever/connect-core'
 
-// With KLV payment: pass the options object as the last argument
-const tx = await contract.invoke("buyItem", itemId, {
-  value: { KLV: parseKLV("100") }, // 100 KLV
-});
+// Simple call
+const tx = await contract.invoke('transfer', recipient, 1000n)
+
+// With KLV payment: pass the options object after all of the function's ABI inputs
+const tx = await contract.invoke('buyItem', itemId, {
+  value: { KLV: parseKLV('100') }, // 100 KLV
+})
 
 // Wait for confirmation
-const receipt = await tx.wait();
+const receipt = await tx.wait()
 ```
 
-The options object accepts `value` (a map of asset ID to amount), `nonce`, `fees`, `kdaFee`, `chainId`, `permissionId`, `sender` and `data`.
+The options object accepts `value` (a map of asset ID to amount), `nonce`, `fees`, `kdaFee`, `chainId`, `permissionId`, `sender` and `version`. `fees` is used only when the transaction is built offline, on a contract with no provider. A `data` key is accepted but has no effect, because the encoded call replaces it.
+
+The last argument is read as options only when it comes after every input the ABI declares for the function. If the function has optional or variadic inputs and you leave some out, pass them explicitly, or the options object is encoded as an argument.
 
 #### `call(functionName, ...args): Promise<T>`
 
-Call a function by name and get the decoded result. For a readonly function this is a query: no transaction and no fee.
+Call a function by name. For a readonly function this is a query: no transaction, no fee, and the decoded result comes back. On a mutable function, `call` sends the transaction like `invoke` and returns a `TransactionSubmitResult`. Use `invoke` or `callRaw` when the code must do only one of the two.
 
 ```typescript
-const balance = await contract.call("balanceOf", address);
+const balance = await contract.call('balanceOf', address)
 
 // With a type for the result
-const info = await contract.call<[string, string, number]>("getInfo");
+const info = await contract.call<[string, string, number]>('getInfo')
 ```
 
 #### `callRaw(functionName, ...args): Promise<IContractQueryResult>`
@@ -133,9 +140,9 @@ const info = await contract.call<[string, string, number]>("getInfo");
 Query a readonly function and get the undecoded node response, including `returnData`, `returnCode` and `returnMessage`. Throws if the function is not readonly.
 
 ```typescript
-const result = await contract.callRaw("balanceOf", address);
-console.log(result.data?.returnCode); // 'ok'
-console.log(result.data?.returnData); // base64 values
+const result = await contract.callRaw('balanceOf', address)
+console.log(result.data?.returnCode) // 'ok'
+console.log(result.data?.returnData) // base64 values
 ```
 
 #### Dynamic methods
@@ -143,8 +150,8 @@ console.log(result.data?.returnData); // base64 values
 Every endpoint in the ABI is also available as a method on the contract instance:
 
 ```typescript
-const balance = await contract.balanceOf(address);
-const tx = await contract.transfer(recipient, 1000n);
+const balance = await contract.balanceOf(address)
+const tx = await contract.transfer(recipient, 1000n)
 ```
 
 #### `parseEvents(logs, filter?): ContractEvent[]`
@@ -152,13 +159,13 @@ const tx = await contract.transfer(recipient, 1000n);
 Parse the events in a transaction's logs. The optional filter accepts `identifier`, `address` and `topics`.
 
 ```typescript
-const receipt = await tx.wait();
+const receipt = await tx.wait()
 
 const transfers = contract.parseEvents(receipt.logs, {
-  identifier: "Transfer",
-});
+  identifier: 'Transfer',
+})
 for (const event of transfers) {
-  console.log(event.identifier, event.topics, event.data);
+  console.log(event.identifier, event.topics, event.data)
 }
 ```
 
@@ -184,22 +191,23 @@ new ContractFactory(
 Builds, signs and broadcasts the deployment. The returned contract carries the deployment transaction in `deployTransaction`, and its `address` is a placeholder until you read the real one from the receipt.
 
 ```typescript
-import { readFileSync } from "fs";
+import { readFileSync } from 'fs'
 
-const wasm = readFileSync("./contract.wasm");
+const wasm = readFileSync('./contract.wasm')
 const factory = new ContractFactory(contractAbi, wasm, wallet, {
   upgradeable: false,
-});
+})
 
-const pending = await factory.deploy("TokenName", "TKN", 18);
+const pending = await factory.deploy('TokenName', 'TKN', 18)
 const receipt = await provider.waitForTransaction(
   pending.deployTransaction.hash,
-);
+)
+if (!receipt) throw new Error('Deployment was not confirmed in time')
 
-const address = ContractFactory.getDeployedAddress(receipt);
-const contract = new Contract(address, contractAbi, wallet);
+const address = ContractFactory.getDeployedAddress(receipt)
+const contract = new Contract(address, contractAbi, wallet)
 
-console.log("Deployed at:", address);
+console.log('Deployed at:', address)
 ```
 
 #### `ContractFactory.getDeployedAddress(receipt): string`
@@ -211,22 +219,22 @@ Static method. Reads the deployed contract address from the receipt of a deploym
 Low-level ABI utilities: inspect the ABI and build call data from encoded arguments.
 
 ```typescript
-import { Interface, ABIEncoder } from "@klever/connect-contracts";
+import { Interface, ABIEncoder } from '@klever/connect-contracts'
 
-const iface = new Interface(contractAbi);
+const iface = new Interface(contractAbi)
 
 // Inspect the ABI
-const endpoint = iface.getEndpoint("transfer");
-iface.getEndpointNames(); // every endpoint
-iface.getReadonlyEndpoints(); // queries
-iface.getMutableEndpoints(); // transactions
-iface.isReadonly("balanceOf"); // true
-iface.isPayable("buyItem");
+const endpoint = iface.getEndpoint('transfer')
+iface.getEndpointNames() // every endpoint
+iface.getReadonlyEndpoints() // queries
+iface.getMutableEndpoints() // transactions
+iface.isReadonly('balanceOf') // true
+iface.isPayable('buyItem')
 
 // Build the call data string from already encoded arguments
-const encoder = new ABIEncoder(contractAbi);
-const args = encoder.encodeFunctionArgs("transfer", [recipient, 1000n]);
-const callData = iface.encodeFunctionCall("transfer", args);
+const encoder = new ABIEncoder(contractAbi)
+const args = encoder.encodeFunctionArgs('transfer', [recipient, 1000n])
+const callData = iface.encodeFunctionCall('transfer', args)
 ```
 
 ### EventParser Class
@@ -234,37 +242,36 @@ const callData = iface.encodeFunctionCall("transfer", args);
 Static helpers to read events from transaction logs without a `Contract` instance.
 
 ```typescript
-import { EventParser } from "@klever/connect-contracts";
+import { EventParser } from '@klever/connect-contracts'
 
-const events = EventParser.parseEvents(receipt.logs);
+const events = EventParser.parseEvents(receipt.logs)
 for (const event of events) {
-  if (event.identifier === "Transfer") {
-    console.log("Topics:", event.topics, "Data:", event.data);
+  if (event.identifier === 'Transfer') {
+    console.log('Topics:', event.topics, 'Data:', event.data)
   }
 }
 
-EventParser.getEventIdentifiers(receipt.logs); // ['Transfer', ...]
-EventParser.countEvents(receipt.logs); // Map { 'Transfer' => 1 }
+EventParser.getEventIdentifiers(receipt.logs) // ['Transfer', ...]
+EventParser.countEvents(receipt.logs) // Map { 'Transfer' => 1 }
 ```
 
 ### Receipt Parsing Utilities
 
 ```typescript
-import {
-  parseDeployReceipt,
-  parseCallReceipt,
-} from "@klever/connect-contracts";
+import { parseDeployReceipt, parseCallReceipt } from '@klever/connect-contracts'
 
-// Extract contract address from deployment
-const { contractAddress, owner } = parseDeployReceipt(receipt);
+// Extract contract address from deployment.
+// Throws ContractReceiptError when the receipt has no deployment data.
+const { contractAddress, owner } = parseDeployReceipt(receipt)
 
-// Extract the function name and return data (base64) from a call
-const { functionName, returnData } = parseCallReceipt(receipt);
+// Extract the function name and return data (base64) from a call.
+// Does not throw: both are undefined when the receipt does not carry them.
+const { functionName, returnData } = parseCallReceipt(receipt)
 ```
 
 ## ABI Format
 
-Klever smart contracts use JSON ABI format:
+Klever smart contracts use JSON ABI format. The SDK requires a top-level `name`, a `constructor` and `endpoints`:
 
 ```json
 {
@@ -274,29 +281,39 @@ Klever smart contracts use JSON ABI format:
       "version": "1.0.0"
     }
   },
+  "name": "MyContract",
+  "constructor": {
+    "inputs": [],
+    "outputs": []
+  },
   "endpoints": [
     {
       "name": "transfer",
       "mutability": "mutable",
       "inputs": [
-        { "name": "to",     "type": "Address" },
+        { "name": "to", "type": "Address" },
         { "name": "amount", "type": "BigUint" }
       ],
       "outputs": []
     },
     {
+      "name": "buyItem",
+      "mutability": "mutable",
+      "payableInTokens": ["KLV"],
+      "inputs": [{ "name": "itemId", "type": "u32" }],
+      "outputs": []
+    },
+    {
       "name": "balanceOf",
       "mutability": "readonly",
-      "inputs": [
-        { "name": "address", "type": "Address" }
-      ],
-      "outputs": [
-        { "type": "BigUint" }
-      ]
+      "inputs": [{ "name": "address", "type": "Address" }],
+      "outputs": [{ "type": "BigUint" }]
     }
   ]
 }
 ```
+
+An endpoint is payable when it lists at least one token in `payableInTokens`.
 
 ### Supported Types
 
@@ -311,87 +328,106 @@ Klever smart contracts use JSON ABI format:
 ### ERC20-like Token Contract
 
 ```typescript
-import { Contract } from "@klever/connect-contracts";
-import tokenAbi from "./token.abi.json";
+import { Contract } from '@klever/connect-contracts'
+import tokenAbi from './token.abi.json'
 
-const token = new Contract(tokenAddress, tokenAbi, wallet);
+const token = new Contract(tokenAddress, tokenAbi, wallet)
 
-const balance = await token.call("balanceOf", myAddress);
-const tx = await token.invoke("transfer", recipientAddress, 1000000n);
-await tx.wait();
-await token.invoke("approve", spenderAddress, 5000000n);
+const balance = await token.call('balanceOf', myAddress)
+const tx = await token.invoke('transfer', recipientAddress, 1000000n)
+await tx.wait()
+await token.invoke('approve', spenderAddress, 5000000n)
 ```
 
 ### NFT Contract with Events
 
 ```typescript
-const nft = new Contract(nftAddress, nftAbi, wallet);
+import { Contract } from '@klever/connect-contracts'
+import nftAbi from './nft.abi.json'
 
-const tx = await nft.invoke("mint", ownerAddress, tokenId, metadataUri);
-const receipt = await tx.wait();
+const nft = new Contract(nftAddress, nftAbi, wallet)
 
-const events = nft.parseEvents(receipt.logs, { identifier: "Mint" });
+const tx = await nft.invoke('mint', ownerAddress, tokenId, metadataUri)
+const receipt = await tx.wait()
+
+const events = nft.parseEvents(receipt.logs, { identifier: 'Mint' })
 
 for (const event of events) {
-  console.log("NFT minted:", event.topics, event.data);
+  console.log('NFT minted:', event.topics, event.data)
 }
 ```
 
 ### Payable Contract Functions
 
 ```typescript
-import { parseKLV } from "@klever/connect-core";
-import gameAbi from "./game.abi.json";
+import { Contract } from '@klever/connect-contracts'
+import { parseKLV } from '@klever/connect-core'
+import gameAbi from './game.abi.json'
 
-const game = new Contract(gameAddress, gameAbi, wallet);
+const game = new Contract(gameAddress, gameAbi, wallet)
 
 const tx = await game.invoke(
-  "bet",
+  'bet',
   1, // BetType.UNDER
   50, // number
-  { value: { KLV: parseKLV("10") } }, // Bet 10 KLV
-);
+  { value: { KLV: parseKLV('10') } }, // Bet 10 KLV
+)
 
-const lastBet = await game.call("getLastBet", wallet.address);
+const lastBet = await game.call('getLastBet', wallet.address)
 ```
 
 ### Read-Only Provider (No Signer)
 
 ```typescript
-import { KleverProvider } from "@klever/connect-provider";
+import { Contract } from '@klever/connect-contracts'
+import { KleverProvider } from '@klever/connect-provider'
+import contractAbi from './mycontract.abi.json'
 
 // Provider-only — queries only, no transactions
-const provider = new KleverProvider("mainnet");
-const contract = new Contract(contractAddress, contractAbi, provider);
+const provider = new KleverProvider('mainnet')
+const contract = new Contract(contractAddress, contractAbi, provider)
 
-const result = await contract.call("getInfo");
+const result = await contract.call('getInfo')
 // contract.invoke('transfer', ...) would throw: there is no signer
 ```
 
 ### Full Deployment with Constructor
 
 ```typescript
-const bytecode = readFileSync("./token.wasm");
-const factory = new ContractFactory(tokenAbi, bytecode, wallet);
+import { readFileSync } from 'fs'
+import { Contract, ContractFactory } from '@klever/connect-contracts'
+import { KleverProvider } from '@klever/connect-provider'
+import { NodeWallet } from '@klever/connect-wallet'
+import tokenAbi from './token.abi.json'
+
+const provider = new KleverProvider('testnet')
+const wallet = new NodeWallet(provider, process.env.PRIVATE_KEY)
+await wallet.connect()
+
+const bytecode = readFileSync('./token.wasm')
+const factory = new ContractFactory(tokenAbi, bytecode, wallet)
 
 const pending = await factory.deploy(
-  "MyToken", // name
-  "MTK", // symbol
+  'MyToken', // name
+  'MTK', // symbol
   18, // decimals
   1000000000000000000000n, // initial supply
-);
+)
 
+// waitForTransaction resolves null when it times out
 const receipt = await provider.waitForTransaction(
   pending.deployTransaction.hash,
-);
+)
+if (!receipt) throw new Error('Deployment was not confirmed in time')
+
 const token = new Contract(
   ContractFactory.getDeployedAddress(receipt),
   tokenAbi,
   wallet,
-);
+)
 
-const totalSupply = await token.call("totalSupply");
-console.log("Total supply:", totalSupply);
+const totalSupply = await token.call('totalSupply')
+console.log('Total supply:', totalSupply)
 ```
 
 ## Encoding & Decoding
@@ -406,55 +442,80 @@ import {
   encodeU64,
   encodeString,
   bytesToHex,
-} from "@klever/connect-contracts";
+} from '@klever/connect-contracts'
 
-const addressBytes = encodeAddress("klv1abc...");
-const amountBytes = encodeU64(1000n);
-const nameBytes = encodeString("TokenName");
+const addressBytes = encodeAddress('klv1abc...')
+const amountBytes = encodeU64(1000n)
+const nameBytes = encodeString('TokenName')
 
-const amountHex = bytesToHex(amountBytes);
+const amountHex = bytesToHex(amountBytes)
 ```
 
 ### ABI-Aware Encoding (Recommended)
 
 ```typescript
-import { ABIEncoder, ABIDecoder } from "@klever/connect-contracts";
+import { ABIEncoder, ABIDecoder } from '@klever/connect-contracts'
 
-const encoder = new ABIEncoder(contractAbi);
-const decoder = new ABIDecoder(contractAbi);
+const encoder = new ABIEncoder(contractAbi)
+const decoder = new ABIDecoder(contractAbi)
 
 // Encode the arguments of a function, one Uint8Array per argument
-const encoded = encoder.encodeFunctionArgs("transfer", [recipient, 1000n]);
+const encoded = encoder.encodeFunctionArgs('transfer', [recipient, 1000n])
 
 // Decode the values a function returned (base64 strings or bytes)
-const decoded = decoder.decodeFunctionResults("balanceOf", returnData);
+const decoded = decoder.decodeFunctionResults('balanceOf', returnData)
 ```
 
 ## Error Handling
 
-`invoke` and `call` throw a regular `Error`, for example when `invoke` is used on a readonly function or when the contract has no signer. The receipt parsing utilities throw `ContractReceiptError`, which carries the receipt it could not parse.
+A failed transaction does not throw. `tx.wait()` and `provider.waitForTransaction()` resolve with the transaction even when its status is `failed`, so check `status` yourself. `tx.wait()` throws only when the transaction is not found in time; `provider.waitForTransaction()` resolves `null` in that case.
+
+`invoke` and `call` throw a regular `Error` before anything is sent, for example when `invoke` is used on a readonly function or when the contract has no signer.
+
+```typescript
+try {
+  const tx = await contract.invoke('transfer', recipient, 1000n)
+  const receipt = await tx.wait()
+
+  if (receipt.status !== 'success') {
+    console.error('Transfer failed:', receipt.resultCode)
+  } else {
+    console.log('Transfer confirmed in block', receipt.blockNum)
+  }
+} catch (error) {
+  // Wrong function name or arguments, no signer, or the wait timed out
+  console.error('Could not send or confirm the transaction:', error)
+}
+```
+
+`parseDeployReceipt` throws `ContractReceiptError` when the receipt has no deployment data, for example when the deployment failed. The error carries the receipt it could not parse. `parseCallReceipt` does not throw.
 
 ```typescript
 import {
   ContractReceiptError,
-  parseCallReceipt,
-} from "@klever/connect-contracts";
+  parseDeployReceipt,
+} from '@klever/connect-contracts'
 
 try {
-  const tx = await contract.invoke("transfer", recipient, 1000n);
-  const receipt = await tx.wait();
-
-  const { returnData } = parseCallReceipt(receipt);
-  console.log("Return data:", returnData);
+  const { contractAddress } = parseDeployReceipt(receipt)
+  console.log('Deployed at:', contractAddress)
 } catch (error) {
   if (error instanceof ContractReceiptError) {
-    console.error("Receipt error:", error.message);
-    console.error("Receipt type:", error.receiptType);
+    console.error('Receipt error:', error.message)
+    console.error('Receipt type:', error.receiptType) // 'deploy'
   } else {
-    console.error("Contract call failed:", error);
+    throw error
   }
 }
 ```
+
+### TypeScript strict mode
+
+The examples on this page are written for readability. Under `strict`, three types need narrowing:
+
+- `wait` is optional on `TransactionSubmitResult`, so call it as `tx.wait?.()` or check it first.
+- `deployTransaction` and the dynamic methods (`contract.balanceOf`) are typed `unknown`, so cast them before use. `call` and `invoke` are fully typed.
+- `provider.waitForTransaction()` returns `ITransactionResponse | null`, so handle `null` before passing the result on.
 
 ## Differences from ethers.js
 
@@ -466,8 +527,8 @@ try {
 | Encoding         | RLP/ABI                          | Protocol Buffers + Custom                                                      |
 | Address format   | Hex (`0x...`)                    | Bech32 (`klv...`)                                                              |
 
-**Why explicit `invoke`/`call`?**
+**Why explicit `invoke`/`callRaw`?**
 
 - `invoke` only accepts mutable functions, so a query can never be sent as a paid transaction by mistake
 - `callRaw` only accepts readonly functions, so it can never send a transaction
-- The dynamic methods stay available when you prefer the ethers.js style
+- `call` and the dynamic methods follow the ABI: a query for a readonly function, a transaction for a mutable one
