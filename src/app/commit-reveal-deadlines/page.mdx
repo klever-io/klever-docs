@@ -281,7 +281,7 @@ cd contracts/examples/commit-reveal/meta
 cargo run build
 ```
 
-The Go VM scenarios are run by `operator`, the Klever [Operator](/node-operations#operator) CLI from [klever-go](https://github.com/klever-io/klever-go). The test runner starts it by name, so the binary must be on `PATH`. To build it from source on Linux or macOS, with Go installed:
+The Go VM scenarios are run by `operator`, the Klever [Operator](/node-operations#operator) CLI from [klever-go](https://github.com/klever-io/klever-go). The test runner starts it by name, so the binary must be on `PATH`. To build it from source on Linux or macOS, with Go installed, clone klever-go in a folder outside the SDK repository:
 
 ```bash
 git clone https://github.com/klever-io/klever-go
@@ -296,9 +296,10 @@ The binary loads the VM library from `kvm/wasmer2` in the same repository. Add t
 export LD_LIBRARY_PATH="$PWD/kvm/wasmer2:$LD_LIBRARY_PATH"
 ```
 
-With the contract built and `operator` on `PATH`, this command adds the Go VM scenarios:
+With the contract built and `operator` on `PATH`, go back to the SDK repository in the same shell, so the exported variables still apply. This command then adds the Go VM scenarios:
 
 ```bash
+cd /path/to/klever-vm-sdk-rs
 cargo test -p commit-reveal --features klever-sc-scenario/run-go-tests
 ```
 
