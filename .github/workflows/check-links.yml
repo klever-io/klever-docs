@@ -40,13 +40,15 @@ jobs:
           sleep 10  # Wait for server to start
 
       - name: Check for broken links
+        id: lychee
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         # On v1 lychee exited on the unknown --exclude-tel flag and the step
         # still passed, so links were never actually checked. On v2 it checks
         # them: mail and tel links are skipped by default (--exclude-mail is
         # gone, --exclude-tel never existed) and --base is now --base-url.
-        # The job stays non-blocking as before: v2 defaults fail and
-        # failIfEmpty to true, so both are set to false. It checks the links
+        # Broken links stay non-blocking as before: v2 defaults fail and
+        # failIfEmpty to true, so both are set to false (the last step still
+        # fails the job when lychee itself errors). It checks the links
         # on the home page only; lychee does not crawl the other pages.
         # The exclude is anchored so it skips /api routes but not /api-and-sdk
         # (args go through eval in the action, hence the single quotes).
@@ -71,3 +73,19 @@ jobs:
           name: link-checker-report
           # lychee-action writes its report here (also the v1 default).
           path: lychee/out.md
+
+      # fail: false keeps broken links (lychee exit code 2) advisory, but it
+      # would also hide a bad flag or config (exit codes 1 and 3) and leave
+      # the job green without checking any link. Fail on anything else.
+      - name: Fail if lychee did not check the links
+        env:
+          LYCHEE_EXIT_CODE: ${{ steps.lychee.outputs.exit_code }}
+        run: |
+          case "$LYCHEE_EXIT_CODE" in
+            0) echo "lychee found no broken links" ;;
+            2) echo "lychee found broken links (advisory): see the job summary" ;;
+            *)
+              echo "::error::lychee exited with code ${LYCHEE_EXIT_CODE:-unset} (1: runtime or argument error, 3: config file error), so the links were not checked"
+              exit 1
+              ;;
+          esac
