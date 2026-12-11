@@ -37,8 +37,9 @@ await wallet.connect()
 const bytecode = readFileSync('./mycontract.wasm')
 const factory = new ContractFactory(contractAbi, bytecode, wallet)
 
-// Constructor arguments are passed as individual arguments
-const pending = await factory.deploy('constructor', 'args')
+// Pass the constructor's inputs as individual arguments, in ABI order:
+// factory.deploy('MyToken', 'MTK', 18). This contract's constructor takes none.
+const pending = await factory.deploy()
 
 // The address is only known after the deployment is confirmed
 // waitForTransaction resolves null when it times out
@@ -112,7 +113,7 @@ import { parseKLV } from '@klever/connect-core'
 const tx = await contract.invoke('transfer', recipient, 1000n)
 
 // With KLV payment: pass the options object after all of the function's ABI inputs
-const tx = await contract.invoke('buyItem', itemId, {
+const paidTx = await contract.invoke('buyItem', itemId, {
   value: { KLV: parseKLV('100') }, // 100 KLV
 })
 
@@ -156,7 +157,9 @@ const tx = await contract.transfer(recipient, 1000n)
 
 #### `parseEvents(logs, filter?): ContractEvent[]`
 
-Parse the events in a transaction's logs. The optional filter accepts `identifier`, `address` and `topics`.
+Parse the events this contract emitted in a transaction's logs. The optional filter accepts `identifier`, `address` and `topics`.
+
+Unless the filter sets `address`, only events emitted by this contract's address are returned. Events from other contracts in the same transaction are left out. To read those, pass their `address` in the filter, or use the static `EventParser` described below, which applies no address filter by default.
 
 ```typescript
 const receipt = await tx.wait()
@@ -192,6 +195,14 @@ Builds, signs and broadcasts the deployment. The returned contract carries the d
 
 ```typescript
 import { readFileSync } from 'fs'
+import { Contract, ContractFactory } from '@klever/connect-contracts'
+import { KleverProvider } from '@klever/connect-provider'
+import { NodeWallet } from '@klever/connect-wallet'
+import contractAbi from './contract.abi.json'
+
+const provider = new KleverProvider('testnet')
+const wallet = new NodeWallet(provider, process.env.PRIVATE_KEY)
+await wallet.connect()
 
 const wasm = readFileSync('./contract.wasm')
 const factory = new ContractFactory(contractAbi, wasm, wallet, {
@@ -468,7 +479,7 @@ const decoded = decoder.decodeFunctionResults('balanceOf', returnData)
 
 ## Error Handling
 
-A failed transaction does not throw. `tx.wait()` and `provider.waitForTransaction()` resolve with the transaction even when its status is `failed`, so check `status` yourself. `tx.wait()` throws only when the transaction is not found in time; `provider.waitForTransaction()` resolves `null` in that case.
+A failed transaction does not throw. `tx.wait()` and `provider.waitForTransaction()` resolve with the transaction even when its status is `failed`, so check `status` yourself. `tx.wait()` throws when the transaction is not found in time or when the lookup itself fails. `provider.waitForTransaction()` resolves `null` on a timeout and also rejects when the lookup fails.
 
 `invoke` and `call` throw a regular `Error` before anything is sent, for example when `invoke` is used on a readonly function or when the contract has no signer.
 
@@ -483,7 +494,7 @@ try {
     console.log('Transfer confirmed in block', receipt.blockNum)
   }
 } catch (error) {
-  // Wrong function name or arguments, no signer, or the wait timed out
+  // Wrong function name or arguments, no signer, a timeout or a failed lookup
   console.error('Could not send or confirm the transaction:', error)
 }
 ```
@@ -513,6 +524,7 @@ try {
 
 The examples on this page are written for readability. In TypeScript, some of them need a cast or a check to compile:
 
+- A JSON import is not assignable to `ContractABI`: the import widens `mutability` to `string`, and `ContractABI` requires `types`. Cast it once: `const contractAbi = abi as unknown as ContractABI`, with the type imported from `@klever/connect-contracts`.
 - `wait` is optional on `TransactionSubmitResult`, so call it as `tx.wait?.()` or check it first.
 - `deployTransaction` and the dynamic methods (`contract.balanceOf`) are typed `unknown`, so cast them before use. `call` and `invoke` are fully typed.
 - `provider.waitForTransaction()` returns `ITransactionResponse | null`, so handle `null` before using the result.
