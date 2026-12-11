@@ -43,12 +43,12 @@ const pending = await factory.deploy()
 
 // The address is only known after the deployment is confirmed
 // waitForTransaction resolves null when it times out
-const receipt = await provider.waitForTransaction(
+const deployReceipt = await provider.waitForTransaction(
   pending.deployTransaction.hash,
 )
-if (!receipt) throw new Error('Deployment was not confirmed in time')
+if (!deployReceipt) throw new Error('Deployment was not confirmed in time')
 
-const contractAddress = ContractFactory.getDeployedAddress(receipt)
+const contractAddress = ContractFactory.getDeployedAddress(deployReceipt)
 
 console.log('Contract deployed at:', contractAddress)
 ```
@@ -76,7 +76,6 @@ console.log('Balance:', balance)
 ### Parse Contract Events
 
 ```typescript
-// `receipt` is the result of tx.wait()
 const events = contract.parseEvents(receipt.logs)
 
 for (const event of events) {
