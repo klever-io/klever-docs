@@ -56,7 +56,11 @@ function SendButton() {
   return (
     <div>
       <button onClick={handleClick} disabled={isLoading}>
-        {!isConnected ? 'Connect Wallet' : isLoading ? 'Sending...' : 'Send 10 KLV'}
+        {!isConnected
+          ? 'Connect Wallet'
+          : isLoading
+            ? 'Sending...'
+            : 'Send 10 KLV'}
       </button>
       {error && <p style={{ color: 'red' }}>{error.message}</p>}
     </div>
@@ -98,8 +102,14 @@ import { useKlever } from '@klever/connect-react'
 
 function ConnectButton() {
   const {
-    connect, disconnect, isConnected, isConnecting, address,
-    extensionInstalled, searchingExtension, error,
+    connect,
+    disconnect,
+    isConnected,
+    isConnecting,
+    address,
+    extensionInstalled,
+    searchingExtension,
+    error,
   } = useKlever()
 
   if (searchingExtension) return <div>Detecting wallet...</div>
@@ -108,7 +118,11 @@ function ConnectButton() {
     return (
       <div>
         <p>Please install the Klever Extension to continue.</p>
-        <a href="https://klever.io/extension" target="_blank" rel="noopener noreferrer">
+        <a
+          href="https://klever.io/extension"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           Download Extension
         </a>
       </div>
@@ -123,7 +137,9 @@ function ConnectButton() {
         </button>
       ) : (
         <div>
-          <p>Connected: {address?.slice(0, 10)}...{address?.slice(-8)}</p>
+          <p>
+            Connected: {address?.slice(0, 10)}...{address?.slice(-8)}
+          </p>
           <button onClick={disconnect}>Disconnect</button>
         </div>
       )}
@@ -142,16 +158,19 @@ import { useState } from 'react'
 
 function TransferForm() {
   const { isConnected, provider } = useKlever()
-  const { balance }               = useBalance('KLV')
+  const { balance } = useBalance('KLV')
   const { transfer, isLoading, error, data } = useTransfer()
   const [recipient, setRecipient] = useState('')
-  const [amount, setAmount]       = useState('')
+  const [amount, setAmount] = useState('')
 
   if (!isConnected) return <div>Connect your wallet first.</div>
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const result = await transfer({ receiver: recipient, amount: String(parseKLV(amount)) })
+    const result = await transfer({
+      receiver: recipient,
+      amount: String(parseKLV(amount)),
+    })
     console.log('Transaction hash:', result.hash)
     const confirmed = await provider.waitForTransaction(result.hash)
     console.log('Confirmed in block:', confirmed?.blockNum)
@@ -193,7 +212,7 @@ import { KleverProvider } from '@klever/connect-provider'
 import { parseKLV } from '@klever/connect-core'
 
 const provider = new KleverProvider({ network: 'mainnet' })
-const wallet   = new BrowserWallet(provider)
+const wallet = new BrowserWallet(provider)
 
 // Connect (opens Klever Extension)
 const connectButton = document.getElementById('connect-button')
@@ -257,7 +276,7 @@ function AuthExample() {
   const { wallet, address } = useKlever()
 
   const signIn = async () => {
-    const message   = `Sign in to MyDapp\nNonce: ${Date.now()}`
+    const message = `Sign in to MyDapp\nNonce: ${Date.now()}`
     const signature = await wallet.signMessage(message)
 
     await fetch('/api/auth', {
@@ -284,7 +303,7 @@ import { BrowserWallet } from '@klever/connect-wallet'
 import { KleverProvider } from '@klever/connect-provider'
 
 const provider = new KleverProvider({ network: 'testnet' })
-const wallet   = new BrowserWallet(provider, {
+const wallet = new BrowserWallet(provider, {
   privateKey: process.env.NEXT_PUBLIC_TEST_KEY,
 })
 
@@ -293,35 +312,40 @@ await wallet.connect() // no extension needed
 
 ## Available Hooks
 
-| Hook | Purpose |
-| --- | --- |
-| `useKlever()` | Wallet connection, network, provider |
-| `useTransaction()` | Send any transaction type |
-| `useTransfer()` | KLV/KDA transfers |
-| `useFreeze()` | Freeze/stake assets |
-| `useUnfreeze()` | Unfreeze/unstake assets |
-| `useClaim()` | Claim staking or FPR rewards |
-| `useStaking()` | Full staking workflow in one hook |
-| `useBalance()` | Auto-polling token balance |
-| `useTransactionMonitor()` | Real-time transaction status |
+| Hook                      | Purpose                              |
+| ------------------------- | ------------------------------------ |
+| `useKlever()`             | Wallet connection, network, provider |
+| `useTransaction()`        | Send any transaction type            |
+| `useTransfer()`           | KLV/KDA transfers                    |
+| `useFreeze()`             | Freeze/stake assets                  |
+| `useUnfreeze()`           | Unfreeze/unstake assets              |
+| `useClaim()`              | Claim staking or FPR rewards         |
+| `useStaking()`            | Full staking workflow in one hook    |
+| `useBalance()`            | Auto-polling token balance           |
+| `useTransactionMonitor()` | Real-time transaction status         |
 
 See [@klever/connect-react](/javascript-sdk/connect-packages/connect-react) for full hook documentation.
 
 ## Encode and Decode Smart Contract Data
 
-Use `@klever/connect-contracts` for ABI-aware encoding/decoding when interacting with smart contracts:
+Use `@klever/connect-contracts` for ABI-aware encoding and decoding when interacting with smart contracts. `ABIEncoder` encodes the arguments, `Interface` builds the call data from the encoded arguments, and `ABIDecoder` decodes the values a function returned:
 
 ```typescript
-import { Interface } from '@klever/connect-contracts'
+import { ABIEncoder, ABIDecoder, Interface } from '@klever/connect-contracts'
 
+const encoder = new ABIEncoder(contractAbi)
+const decoder = new ABIDecoder(contractAbi)
 const iface = new Interface(contractAbi)
 
-// Encode function call
-const callData = iface.encodeFunctionCall('transfer', ['klv1recipient...', 1000n])
+// Encode the arguments, one Uint8Array per argument
+const args = encoder.encodeFunctionArgs('transfer', ['klv1recipient...', 1000n])
+
+// Build the call data string from the encoded arguments
+const callData = iface.encodeFunctionCall('transfer', args)
 // Returns: "transfer@<encoded-address>@<encoded-amount>"
 
-// Decode function result
-const result = iface.decodeFunctionResult('balanceOf', returnData)
+// Decode the values a function returned (base64 strings or bytes)
+const result = decoder.decodeFunctionResults('balanceOf', returnData)
 ```
 
 See [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts) for full documentation.
