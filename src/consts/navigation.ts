@@ -118,6 +118,7 @@ export const navigation: Array<NavGroup> = [
               },
               { title: 'Debugging', href: '/debugging' },
               { title: 'Random Numbers', href: '/random-numbers' },
+              { title: 'Gas and Fees', href: '/gas' },
             ],
           },
           {
@@ -303,7 +304,8 @@ export const navigation: Array<NavGroup> = [
     title: 'Side Pill',
     links: [
       { title: 'Benchmark Tool', href: '/benchmark-tool' },
-      { title: 'Converting Contract from ETH to Klever', href: '/converting-contract-from-eth-to-klever' }
+      { title: 'Converting Contract from ETH to Klever', href: '/converting-contract-from-eth-to-klever' },
+      { title: 'Commit-Reveal Deadlines', href: '/commit-reveal-deadlines' }
     ],
 
   },

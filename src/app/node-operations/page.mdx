@@ -50,7 +50,8 @@ To run a node on Klever Blockchain, you need the following minimum setup:
 - A CPU with 4 cores.
   - **x86_64 systems** (Intel/AMD): Must support **AVX** or **SSE 4.2** instruction sets for smart contract execution.
   - **ARM systems** (Apple Silicon, ARM servers): Use native ARM64 builds.
-- A RAM with 8GB.
+- RAM: **8 GB minimum**, **16 GB recommended**.
+  - 8 GB is enough to run a node or validator. 16 GB leaves headroom, because the same host runs consensus, storage, the VM and the P2P layer side by side.
 - An SSD with 200 GB.
 - An internet connection speed of at least 100 Mbps.
 - Linux or MacOS.
@@ -168,14 +169,14 @@ Download latest config file and extract into your config directory
 _For MainNet_
 
 ```bash
-curl -k https://backup.mainnet.klever.org/config.mainnet.108.tar.gz \
+curl https://backup.mainnet.klever.org/config.mainnet.108.tar.gz \
     | tar -xz -C ./node
 ```
 
 _For TestNet_
 
 ```bash
-curl -k https://backup.testnet.klever.org/config.testnet.109.tar.gz \
+curl https://backup.testnet.klever.org/config.testnet.109.tar.gz \
     | tar -xz -C ./node
 ```
 
@@ -259,6 +260,24 @@ The node performs no access control of its own. Do not add `--rest-api-interface
 
 [Securing the Node API](/node-operations/securing-the-api) has the full configuration and a checklist.
 
+### Peer discovery
+
+How the node finds other peers is set by `p2p.kadDhtPeerDiscovery.type` in `config.yaml`. It takes one of two values:
+
+| Value        | What the node does                                                                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `continuous` | Connects to the first seednode of `initialPeerList` that answers, and goes back to the seednodes only when it has fewer peers than `thresholdMinConnectedPeers`. Used when `type` is empty.                     |
+| `optimized`  | Keeps up to `maxSeeders` seednodes of `initialPeerList` connected (`0` keeps all of them) and protects them from connection trimming. It tops them up every 5 minutes, or every `refreshIntervalInSec` while it is connected to none. |
+
+The mainnet configuration package sets `type: optimized` with `maxSeeders: 2`. Keep the values from the package unless you have a reason to change them.
+
+`optimized` checks the configuration when the node starts, and the node does not start if:
+
+- `sharding.type` is not `NilListSharder`;
+- an entry of `initialPeerList` is malformed or names the node itself (`continuous` skips those entries instead).
+
+Any other value of `type` also stops the node at start-up, with `unable to select peer discoverer based on type`.
+
 ### Run node in the background the first time
 
 When running in the background, add parameter `--use-log-view` and replace `--rm` for `-d`
@@ -286,21 +305,65 @@ You can speed up your node's first synchronization by using the FullNode databas
 _For MainNet_
 
 ```bash
-curl -k https://backup.mainnet.klever.org/kleverchain.mainnet.latest.tar.gz \
+curl https://backup.mainnet.klever.org/kleverchain.mainnet.latest.tar.gz \
     | tar -xz -C ./node
 ```
 
 _For TestNet_
 
 ```bash
-curl -k https://backup.testnet.klever.org/kleverchain.testnet.latest.tar.gz   | tar -xz -C ./node
+curl https://backup.testnet.klever.org/kleverchain.testnet.latest.tar.gz   | tar -xz -C ./node
 ```
 
-You can also opt for using fast sync with `--start-in-epoch` flag. This will indicate node to download last epoch only and start sync from there.
+### Fast sync with `--start-in-epoch`
 
-After the first node run, the subsequent commands must remove the flag --start-in-epoch.
+Instead of restoring a backup, a node with an empty `db` folder can start from the current epoch: add `'--start-in-epoch'` to the first run command. The node downloads the start of the current epoch and the state at that point from its peers, then syncs from there. Remove the flag on later runs. A node that already has a database resumes from its last saved block.
 
-This flag is only for node initialization without a db, if the node already has a db, you just need to sync from the last block saved or delete the database and start from the last epoch info.
+With `--start-in-epoch` alone, the node accepts the epoch start block and state that most of its connected peers send, and logs a warning saying so. Use it for disposable observers. For a validator, or a node whose data others rely on (an exchange, an API backend), restore the backup above or start with a checkpoint.
+
+#### Start with a checkpoint
+
+`--start-in-epoch-checkpoint` pins the two epoch start blocks the node starts from to hashes taken from nodes you trust. The node still needs its peers to agree on those blocks, and refuses to start unless their hashes match. All the state it downloads is checked against them.
+
+The trusted nodes must have the `/block/epoch-start/{epoch}` route enabled. If their `api.yaml` predates it, add this under the `block` group:
+
+```yaml
+      - name: /epoch-start/:epoch
+        open: true
+```
+
+1. On at least two independent nodes you trust, read the current epoch, then its checkpoint:
+
+    ```bash
+    EPOCH=$(curl -s localhost:8080/node/status | grep -o '"klv_epoch_number":[0-9]*' | cut -d: -f2)
+    curl -s "localhost:8080/block/epoch-start/$EPOCH" | grep -o '"checkpoint":"[^"]*"' | cut -d'"' -f4
+    ```
+
+    The checkpoint has the form `<epoch>:<hash>:<prevHash>`. Every node you ask must return the same value. If they don't, stop and find out why. An empty result from the second command means the route is disabled on that node, or the node runs a version without it.
+
+2. With an empty `db` folder, run the first-run command with the checkpoint instead of `--start-in-epoch`:
+
+    ```bash
+    docker run -it --rm \
+        --name klever-node \
+        -v $(pwd)/node/config:/opt/klever-blockchain/config/node \
+        -v $(pwd)/node/db:/opt/klever-blockchain/db \
+        -v $(pwd)/node/logs:/opt/klever-blockchain/logs \
+        --network=host \
+        --entrypoint=/usr/local/bin/validator \
+        kleverapp/klever-go:latest \
+        '--log-save' '--start-in-epoch-checkpoint=<epoch>:<hash>:<prevHash>'
+    ```
+
+    Once the blocks are verified, the log shows `epoch start blocks match the checkpoint`. Later runs use the normal commands, without the flag.
+
+Do not leave either flag in the command of a long-running container, such as the background command with `--restart unless-stopped`. After more than about one epoch offline, the node bootstraps from the network again instead of resuming from its database: with `--start-in-epoch` it trusts the peer majority again, and with an old checkpoint it stops with `time is out`.
+
+<Note color="yellow">
+    **Start as soon as you have the checkpoint, at most 6 hours after reading it.** Peers keep the state the node needs only until epoch `<epoch>+2` begins. On MainNet that is 12 hours after `<epoch>` started, so 6 to 12 hours after you read it, and the node must finish downloading the state before then. After that the node stops with `time is out`: read a new checkpoint and start again with an empty `db` folder.
+</Note>
+
+If the node stops with `epoch start block does not match the start in epoch checkpoint`, the blocks its peers agreed on are not the ones your trusted nodes have. Do not fall back to `--start-in-epoch`: check the checkpoint and the peers your node connects to.
 
 
 ### Are You On Windows
@@ -499,6 +562,15 @@ To check your own clock:
 1. Run `chronyc tracking` (or `timedatectl timesync-status`) and look at the current offset.
 2. Check `klv_clock_offset_ns` and `klv_clock_last_sync_timestamp` as described above.
 3. Compare the two timestamps on a `SLOT … BEGINS` log line. The outer one comes from the host clock and the one inside the banner is the node's corrected time. A gap of more than 5 ms means the host clock is not tracking UTC.
+
+### Every block needs 15 of 21 signatures
+
+A block is accepted only when at least 15 of the 21 validators of its consensus group signed it (two thirds plus one). From the FixAuditChangesV7 epoch (6424 on mainnet) this holds for every block, including the first block of an epoch. Before that epoch, the first block of an epoch was accepted with 11 signatures when it came 50 or more slots after the previous block.
+
+A node that receives a block with fewer signatures rejects it with `not enough signatures in block`. For a validator operator, this means:
+
+- If 7 or more of the 21 validators are offline or out of sync, no block is committed until enough of them are back. There is no reduced quorum that restarts the chain at an epoch change.
+- Keep your validator online and its clock synchronized through epoch changes, and run a [fallback node](#how-to-set-up-a-fallback-node) so that a failure of the main node does not take your signature away.
 
 ### Cloud VM caveats
 
@@ -702,11 +774,17 @@ Start your Klever node with the updated configuration. On startup, you should se
 
 This confirms that your node is now acting as an indexer.
 
+<Note>
+  **Known issue in v1.7.23-rc1.** At start-up Elasticsearch refuses the `scdeploys` index template and the `logs` and `scdeploys` aliases, so the node does not create them. The node starts and indexes anyway, as it did on v1.7.22: logs and contract deploys are written to indices named `logs` and `scdeploys`, with the mapping Elasticsearch infers. Do not run v1.7.23-rc0 with the indexer enabled: it stops at start-up on the same refusals.
+</Note>
+
 #### 5. WebSocket Endpoint
 Once the indexer is running, your node will expose a WebSocket endpoint for real-time data:
 ```
 ws://localhost:8080/subscribe
 ```
+
+The messages it accepts and sends are described in the [Websocket Reference](/api-and-sdk#websocket-reference). If you only need the feed and not your own node, the public mainnet and testnet nodes serve the same endpoint.
 
 The API binds to `localhost` by default, so this endpoint is reachable only from the node host. To serve it to other machines, put a reverse proxy with TLS and authentication in front of it rather than binding the node to all interfaces; see "Keep the node API private" under [How To Run A Node](/node-operations#how-to-run-a-node).
 
@@ -716,6 +794,7 @@ The API binds to `localhost` by default, so this endpoint is reachable only from
 - **Its is recommended to not run a node as both validator and indexer** - use a dedicated observer node for indexing
 - **Resource intensive** - Elasticsearch requires considerable RAM and storage
 - **Production clusters** - Setting up a production-grade Elasticsearch cluster is beyond the scope of this tutorial. Please refer to the official documentation for detailed instructions.
+- **Contract deploys** - The `scdeploys` index records a deploy or an upgrade only from the events the node itself generates. An event a contract emits with the same name is ignored.
 
 **Resource Requirements:**
 - Minimum 4GB RAM for Elasticsearch JVM
@@ -880,6 +959,18 @@ The unjailing process performs several important operations:
    - **Index Assignment**: Gets a new position based on current block nonce
    - **Eligibility Wait**: May take 1-3 epochs to become eligible for selection
    - **Selection Process**: Must wait to be selected for active validation again
+
+### How a jailed node reports itself
+
+While a validator is jailed, its node keeps running and reports its state on `/node/metrics` and `/node/status`:
+
+| Metric                     | Value while jailed                                         |
+| -------------------------- | ---------------------------------------------------------- |
+| `klv_node_type`            | `validator`                                                |
+| `klv_peer_type`            | `jailed`                                                   |
+| `klv_live_validator_nodes` | Does not count the jailed node                             |
+
+The terminal UI shows `Consensus slot state: N/A (jailed)`. To alert on a jailed validator, watch `klv_peer_type` on your own node.
 
 ## All Cli Operations
 
