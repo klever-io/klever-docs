@@ -342,7 +342,7 @@ const args = encoder.encodeFunctionArgs('transfer', ['klv1recipient...', 1000n])
 
 // Build the call data string from the encoded arguments
 const callData = iface.encodeFunctionCall('transfer', args)
-// Returns: "transfer@<encoded-address>@<encoded-amount>"
+// Returns: "transfer@<hex-address>@<hex-amount>" (lowercase hex, no 0x)
 
 // Decode the values a function returned (base64 strings or bytes)
 const result = decoder.decodeFunctionResults('balanceOf', returnData)
