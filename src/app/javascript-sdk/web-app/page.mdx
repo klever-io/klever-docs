@@ -46,7 +46,7 @@ function SendButton() {
     if (!isConnected) {
       await connect() // Opens Klever Extension
     } else {
-      const result = await sendKLV('klv1receiver...', String(parseKLV('10')))
+      const result = await sendKLV('klv1receiver...', parseKLV('10'))
       console.log('Transaction hash:', result.hash)
       const confirmed = await provider.waitForTransaction(result.hash)
       console.log('Confirmed in block:', confirmed?.blockNum)
@@ -63,6 +63,8 @@ function SendButton() {
   )
 }
 ```
+
+`parseKLV()` returns a bigint, which extension mode accepts only from `@klever/connect-wallet` 0.3.0. With an earlier version, pass `Number(parseKLV('10'))`.
 
 ## Changing Network
 
@@ -312,16 +314,27 @@ See [@klever/connect-react](/javascript-sdk/connect-packages/connect-react) for 
 Use `@klever/connect-contracts` for ABI-aware encoding/decoding when interacting with smart contracts:
 
 ```typescript
-import { Interface } from '@klever/connect-contracts'
+import { ABIDecoder, ABIEncoder, Interface } from '@klever/connect-contracts'
+import { TXType } from '@klever/connect-core'
+import { base64Encode } from '@klever/connect-encoding'
 
 const iface = new Interface(contractAbi)
 
-// Encode function call
-const callData = iface.encodeFunctionCall('transfer', ['klv1recipient...', 1000n])
-// Returns: "transfer@<encoded-address>@<encoded-amount>"
+// Encode the arguments by their ABI types, then the call
+const args = new ABIEncoder(iface.abi).encodeFunctionArgs('transfer', ['klv1recipient...', 1000n])
+const callData = iface.encodeFunctionCall('transfer', args)
+// "transfer@<address hex>@<amount hex>"
 
-// Decode function result
-const result = iface.decodeFunctionResult('balanceOf', returnData)
+// Send it: the call data goes in txData, base64-encoded
+await wallet.sendTransaction(
+  { contractType: TXType.SmartContract, scType: 0, address: 'klv1contract...' },
+  [base64Encode(new TextEncoder().encode(callData))],
+)
+
+// Decode a query's results
+const result = new ABIDecoder(iface.abi).decodeFunctionResults('balanceOf', returnData)
 ```
+
+`Contract` from `@klever/connect-contracts` does all of this from the ABI in one call: `await contract.transfer('klv1recipient...', 1000n)`.
 
 See [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts) for full documentation.
