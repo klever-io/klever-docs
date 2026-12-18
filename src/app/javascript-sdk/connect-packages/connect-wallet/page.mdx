@@ -332,7 +332,7 @@ const result = await wallet.sendTransaction(
 )
 ```
 
-This works the same in every wallet and mode, and needs `@klever/connect-wallet` 0.3.0 or later. To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
+This works the same in every wallet and mode, and needs `@klever/connect-wallet` 0.3.0 or later. In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core). To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
 
 > **Deprecated:** passing `function` and `args` on the contract (`{ contractType: 63, ..., function: 'add', args: ['2a'] }`), or `data` on another contract, still works and is turned into `txData`, with a warning. Pass `txData` instead; the old form goes away in the next major version.
 

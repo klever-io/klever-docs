@@ -215,7 +215,7 @@ const tx = await new TransactionBuilder(provider)
   .build()
 ```
 
-An invoke without call data is refused before it is built. Passing `txData` to `wallet.sendTransaction()` needs `@klever/connect-wallet` 0.3.0 or later. To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
+`wallet.sendTransaction()` and `wallet.buildTransaction()` refuse an invoke without call data. The builder doesn't check it: without `.data()`, the invoke builds, then fails on chain with its fees spent. Passing `txData` to `wallet.sendTransaction()` needs `@klever/connect-wallet` 0.3.0 or later. To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
 
 ## Multi-operation Transactions
 

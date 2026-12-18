@@ -64,6 +64,8 @@ function SendButton() {
 }
 ```
 
+`parseKLV()` returns a bigint, which extension mode accepts only from `@klever/connect-wallet` 0.3.0. With an earlier version, pass `Number(parseKLV('10'))`.
+
 ## Changing Network
 
 ```tsx

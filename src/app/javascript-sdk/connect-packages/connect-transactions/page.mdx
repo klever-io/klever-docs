@@ -386,7 +386,7 @@ const tx = await TransactionBuilder.create(provider)
   .build()
 ```
 
-The call data is one entry: the function name, then each argument hex-encoded, joined with `@`. A smart contract must be the only contract in its transaction: the node refuses it next to other contracts, and so does the builder from `@klever/connect-transactions` 0.3.0. `Contract` and `ContractFactory` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts) build the call data from the contract's ABI.
+The call data is one entry: the function name, then each argument hex-encoded, joined with `@`. In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core). A smart contract must be the only contract in its transaction: the node refuses it next to other contracts, and so does the builder from `@klever/connect-transactions` 0.3.0. `Contract` and `ContractFactory` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts) build the call data from the contract's ABI.
 
 ## API Reference
 
