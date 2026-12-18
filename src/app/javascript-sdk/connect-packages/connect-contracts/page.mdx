@@ -526,7 +526,7 @@ The examples on this page are written for readability. In TypeScript, some of th
 - A JSON import is not assignable to `ContractABI`: the import widens `mutability` to `string`, and `ContractABI` requires `types`. Cast it once: `const contractAbi = abi as unknown as ContractABI`, with the type imported from `@klever/connect-contracts`.
 - `wait` is optional on `TransactionSubmitResult`, so call it as `tx.wait?.()` or check it first.
 - `deployTransaction` and the dynamic methods (`contract.balanceOf`) are typed `unknown`, so cast them before use. `call` and `invoke` are fully typed.
-- `provider.waitForTransaction()` returns `ITransactionResponse | null`, so handle `null` before using the result. After that check, pass it straight to `getDeployedAddress`, `parseDeployReceipt` or `parseCallReceipt`, as the deployment samples above do. The result of `tx.wait()` can be passed the same way with no check, because it throws on a timeout instead of resolving `null`. This needs `@klever/connect-contracts` 0.3.0 or later.
+- `provider.waitForTransaction()` returns `ITransactionResponse | null`, so handle `null` before using the result. After that check, pass it straight to `getDeployedAddress`, `parseDeployReceipt` or `parseCallReceipt`, as the deployment samples above do. The result of `tx.wait()` can be passed the same way and needs no `null` check, because it throws on a timeout instead of resolving `null`. This needs `@klever/connect-contracts` 0.3.0 or later.
 
 ## Differences from ethers.js
 

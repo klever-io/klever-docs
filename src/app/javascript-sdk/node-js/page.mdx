@@ -182,17 +182,40 @@ builder.addContract({ contractType: TXType.Claim, claimType: 0, id: 'KLV' })
 
 // Asset trigger (mint, burn, etc.)
 builder.addContract({ contractType: TXType.AssetTrigger, triggerType: 0, assetId: 'MY-NFT/1' })
-
-// Smart contract call
-builder.addContract({
-  contractType: TXType.SmartContract,
-  address: 'klv1contract...',
-  callValue: 0n,
-  callData: 'functionName@arg1@arg2',
-})
 ```
 
 See [available transactions](/available-transactions) for the full list.
+
+### Smart Contract Calls
+
+A smart contract call goes in a transaction of its own: the node refuses one next to other contracts. Its call data is one data entry, the function name followed by each argument hex-encoded: `functionName@<hexArg1>@<hexArg2>`.
+
+```typescript
+import { TransactionBuilder } from '@klever/connect-transactions'
+import { TXType, parseKLV } from '@klever/connect-core'
+
+const callData = 'functionName@<hexArg1>@<hexArg2>'
+
+// Through the wallet: txData entries are base64
+const result = await wallet.sendTransaction(
+  {
+    contractType: TXType.SmartContract,
+    scType: 0, // 0 = invoke, 1 = deploy
+    address: 'klv1contract...',
+    callValue: { KLV: parseKLV('1') }, // optional: asset ID → amount sent with the call
+  },
+  [Buffer.from(callData).toString('base64')],
+)
+
+// Through the builder: data() takes the text itself
+const tx = await new TransactionBuilder(provider)
+  .sender(wallet.address)
+  .smartContract({ scType: 0, address: 'klv1contract...', callValue: { KLV: parseKLV('1') } })
+  .data([callData])
+  .build()
+```
+
+An invoke without call data is refused before it is built. Passing `txData` to `wallet.sendTransaction()` needs `@klever/connect-wallet` 0.3.0 or later. To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
 
 ## Multi-operation Transactions
 
@@ -282,8 +305,10 @@ await wallet.disconnect(true) // true = wipe private key from memory
 | `wallet.getNonce()` | Get current account nonce |
 | `wallet.signMessage(msg)` | Sign a message string or bytes |
 | `wallet.verifyMessage(msg, sig)` | Verify a signature |
+| `wallet.buildTransaction(contracts, txData?, options?)` | Build an unsigned transaction through the node |
 | `wallet.signTransaction(tx)` | Sign a transaction |
 | `wallet.broadcastTransaction(tx)` | Broadcast a signed transaction |
+| `wallet.sendTransaction(contract, txData?, options?)` | Build, sign and broadcast any contract |
 | `wallet.transfer({ receiver, amount })` | One-liner KLV transfer |
 | `provider.getAccount(address)` | Get full account info |
 | `provider.batch([...fns])` | Parallel batch requests |

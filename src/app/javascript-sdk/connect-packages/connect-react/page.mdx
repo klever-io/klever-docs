@@ -157,10 +157,12 @@ Core hook for sending any type of transaction with full lifecycle control.
 > **Important:** `sendKLV` and `sendKDA` expect amounts in **smallest units**. Use `parseKLV()` or `parseUnits()` for human-readable amounts.
 
 ```tsx
-import { useTransaction } from '@klever/connect-react'
+import { useKlever, useTransaction } from '@klever/connect-react'
 import { parseKLV, parseUnits, TXType } from '@klever/connect-core'
+import { base64Encode } from '@klever/connect-encoding'
 
 function TransactionDemo() {
+  const { provider } = useKlever()
   const { sendTransaction, sendKLV, sendKDA, isLoading, error, data, reset } = useTransaction({
     onSuccess: (receipt) => {
       console.log('Transaction successful:', receipt.hash)
@@ -173,8 +175,8 @@ function TransactionDemo() {
   // Send KLV
   const handleSendKLV = async () => {
     const result = await sendKLV('klv1receiver...', parseKLV('100'))
-    const receipt = await result.wait()
-    console.log('Confirmed in block:', receipt.blockNumber)
+    const confirmed = await provider.waitForTransaction(result.hash)
+    console.log('Confirmed in block:', confirmed?.blockNum)
   }
 
   // Send KDA tokens
@@ -192,11 +194,21 @@ function TransactionDemo() {
     })
   }
 
+  // Call a smart contract: the call data goes in txData, base64-encoded
+  const handleContractCall = async () => {
+    const callData = base64Encode(new TextEncoder().encode('functionName@<hexArg1>'))
+    await sendTransaction(
+      { contractType: TXType.SmartContract, scType: 0, address: 'klv1contract...' },
+      [callData],
+    )
+  }
+
   return (
     <div>
       <button onClick={handleSendKLV} disabled={isLoading}>Send 100 KLV</button>
       <button onClick={handleSendKDA} disabled={isLoading}>Send 50 KDA</button>
       <button onClick={handleCustomTx} disabled={isLoading}>Custom Transaction</button>
+      <button onClick={handleContractCall} disabled={isLoading}>Call Contract</button>
       {isLoading && <p>Transaction in progress...</p>}
       {error && <div><p>{error.message}</p><button onClick={reset}>Try Again</button></div>}
       {data && <p>Success! Hash: {data.hash}</p>}
@@ -204,6 +216,8 @@ function TransactionDemo() {
   )
 }
 ```
+
+`sendTransaction(contract, txData?, options?)` passes `txData` (base64 entries, such as a smart contract call) and `options` (`nonce`, `kdaFee`, `permissionId`) on to the wallet, and works the same in every wallet and mode. It needs `@klever/connect-react` 0.2.0 or later. See [Smart Contract Calls](/javascript-sdk/connect-packages/connect-wallet#smart-contract-calls) for the call data format.
 
 ### `useTransfer()`
 

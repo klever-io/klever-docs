@@ -62,6 +62,8 @@ const result = await wallet.transfer({
 console.log('Transaction hash:', result.hash)
 ```
 
+In extension mode, the SDK builds each transaction through `provider` and broadcasts it there; the extension only signs it, after the user confirms. Every wallet builds the same way. Keep `provider` on the network of the account selected in the extension, mainnet or testnet: the extension refuses to sign for the other network, and `BrowserWallet` refuses any other chain before building. This is how `@klever/connect-wallet` 0.3.0 and later work; earlier versions built and broadcast through the extension.
+
 ### Listening to Account Changes
 
 ```typescript
@@ -206,13 +208,26 @@ Base class for all wallet implementations.
 - `verifyMessage(message: string | Uint8Array, signature: Signature | string): Promise<boolean>`
 - `getBalance(): Promise<bigint>`
 - `getNonce(): Promise<number>`
+- `buildTransaction(contracts: ContractRequestData[], txData?: string[], options?: WalletTransactionOptions): Promise<Transaction>`
 - `broadcastTransaction(tx: Transaction): Promise<TransactionHash>`
 - `broadcastTransactions(txs: Transaction[]): Promise<TransactionHash[]>`
-- `sendTransaction(contract: ContractRequestData): Promise<TransactionSubmitResult>`
+- `sendTransaction(contract: ContractRequestData, txData?: string[], options?: WalletTransactionOptions): Promise<TransactionSubmitResult>`: builds with `buildTransaction()`, signs with `signTransaction()` and broadcasts with `broadcastTransaction()`
 - `transfer(params: TransferRequest): Promise<TransactionSubmitResult>`
 - `on(event, handler): void`
 - `off(event, handler): void`
 - `removeAllListeners(event?): void`
+
+`txData` is the transaction's data, each entry base64-encoded, such as a smart contract call. The entries reach the node as those exact bytes. `options` takes:
+
+```typescript
+interface WalletTransactionOptions {
+  nonce?: number        // Fetched from the node when left out
+  kdaFee?: string       // Asset ID to pay the fees in; left out, or 'KLV', pays in KLV
+  permissionId?: number // Permission ID of the account permission that signs
+}
+```
+
+`txData` and `options` need `@klever/connect-wallet` 0.3.0 or later.
 
 ### NodeWallet
 
@@ -234,10 +249,12 @@ interface WalletConfig {
 }
 ```
 
+**Additional methods:**
+
+- `buildTransfer(to, amount, token?): Promise<Transaction>`: builds and signs a transfer. Deprecated: use `buildTransaction()` and `signTransaction()`
+
 **Additional extension-mode methods:**
 
-- `buildTransaction(contracts, txData?, options?): Promise<Transaction>`
-- `buildTransfer(to, amount, token?): Promise<Transaction>`
 - `getExtensionProvider(): NetworkURI`
 - `updateProvider(provider: NetworkURI): void`
 - `createAccount(): Promise<{ privateKey: string; address: string }>`
@@ -286,6 +303,39 @@ const signedTx = await wallet.signTransaction(unsignedTx)
 const hash = await wallet.broadcastTransaction(signedTx)
 ```
 
+`wallet.buildTransaction()` does the same build in one call, with the wallet as sender:
+
+```typescript
+const unsignedTx = await wallet.buildTransaction([
+  { contractType: TXType.Transfer, receiver: 'klv1...', amount: '1000000' },
+])
+```
+
+## Smart Contract Calls
+
+Pass the call data as `txData`: one entry, the function name followed by each argument hex-encoded, base64-encoded as a whole. A smart contract call goes in a transaction of its own, and an invoke without call data is refused before it is built.
+
+```typescript
+import { TXType } from '@klever/connect-core'
+import { base64Encode } from '@klever/connect-encoding'
+
+const callData = base64Encode(new TextEncoder().encode('functionName@<hexArg1>@<hexArg2>'))
+
+const result = await wallet.sendTransaction(
+  {
+    contractType: TXType.SmartContract,
+    scType: 0, // 0 = invoke, 1 = deploy
+    address: 'klv1contract...',
+    callValue: { KLV: 1000000 }, // optional: asset ID → amount sent with the call
+  },
+  [callData],
+)
+```
+
+This works the same in every wallet and mode, and needs `@klever/connect-wallet` 0.3.0 or later. To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
+
+> **Deprecated:** passing `function` and `args` on the contract (`{ contractType: 63, ..., function: 'add', args: ['2a'] }`), or `data` on another contract, still works and is turned into `txData`, with a warning. Pass `txData` instead; the old form goes away in the next major version.
+
 ## Verify Signatures
 
 ```typescript
@@ -304,20 +354,14 @@ const isValidBase64 = await wallet.verifyMessage(message, signature.toBase64())
 
 ## Multi-Signature Workflows
 
+`signTransaction()` sets a transaction's signature and replaces any signature already there, so the SDK can't yet collect the signatures of several wallets on one transaction. For an account permission with several signers, build with its permission ID and collect the signatures with a multisig tool, such as KleverScan's Multisign:
+
 ```typescript
-import { TransactionBuilder } from '@klever/connect-transactions'
-
-const builder = new TransactionBuilder(provider)
-const tx = await builder
-  .transfer({ receiver: 'klv1...', amount: '1000000' })
-  .sender(wallet1.address)
-  .build()
-
-await wallet1.signTransaction(tx)
-await wallet2.signTransaction(tx)
-await wallet3.signTransaction(tx)
-
-const hash = await wallet1.broadcastTransaction(tx)
+const tx = await wallet.buildTransaction(
+  [{ contractType: TXType.Transfer, receiver: 'klv1...', amount: '1000000' }],
+  undefined,
+  { permissionId: 2 },
+)
 ```
 
 ## Security Best Practices
