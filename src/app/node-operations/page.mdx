@@ -50,7 +50,8 @@ To run a node on Klever Blockchain, you need the following minimum setup:
 - A CPU with 4 cores.
   - **x86_64 systems** (Intel/AMD): Must support **AVX** or **SSE 4.2** instruction sets for smart contract execution.
   - **ARM systems** (Apple Silicon, ARM servers): Use native ARM64 builds.
-- A RAM with 8GB.
+- RAM: **8 GB minimum**, **16 GB recommended**.
+  - 8 GB is enough to run a node or validator. 16 GB leaves headroom, because the same host runs consensus, storage, the VM and the P2P layer side by side.
 - An SSD with 200 GB.
 - An internet connection speed of at least 100 Mbps.
 - Linux or MacOS.
@@ -168,16 +169,36 @@ Download latest config file and extract into your config directory
 _For MainNet_
 
 ```bash
-curl -k https://backup.mainnet.klever.org/config.mainnet.108.tar.gz \
+curl https://backup.mainnet.klever.org/config.mainnet.108.tar.gz \
     | tar -xz -C ./node
 ```
 
 _For TestNet_
 
 ```bash
-curl -k https://backup.testnet.klever.org/config.testnet.109.tar.gz \
+curl https://backup.testnet.klever.org/config.testnet.109.tar.gz \
     | tar -xz -C ./node
 ```
+
+### Set the `/log` credentials
+
+The config package ships the `/log` route secured with Basic Auth (`secured: true` in `config/api.yaml`), and its `credentials` entries are placeholders. Until you replace them, every request to `/log` is refused. The rest of the node runs normally.
+
+If you want to read the live log stream over the API, set your own credentials. The `password` field holds the hex sha256 digest of the password, not the password itself:
+
+```bash
+printf '%s' 'your-password' | sha256sum | cut -d' ' -f1
+```
+
+Then edit `./node/config/api.yaml`:
+
+```yaml
+credentials:
+  - username: <operator>
+    password: <hex sha256 digest from the command above>
+```
+
+If you don't need `/log`, leave the placeholders as they are, or set `open: false` on the route to remove it. See [Securing the Node API](/node-operations/securing-the-api#credentials) for details.
 
 ### Create your validator BLS Key
 
@@ -203,7 +224,7 @@ docker run -it --rm \
     --network=host \
     --entrypoint=/usr/local/bin/validator \
     kleverapp/klever-go:latest \
-    '--log-save' '--rest-api-interface=0.0.0.0:8080'
+    '--log-save'
 ```
 
 The table below shows what each part of the command is supposed to do.
@@ -227,6 +248,36 @@ When you are done setting up and running your node, you are expected to see info
 ![](/img3.png)
 *A node running, showing how many blocks were proposed and accepted, current blocks, slots and connected nodes, last generated hash, computational information, epoch and network processes and a basic log info segment.*
 
+### Keep the node API private
+
+With the commands on this page, the REST and WebSocket API binds to its default, `localhost:8080`. Because the container uses `--network=host`, that is the host's loopback interface: tools on the same machine (`curl localhost:8080/node/status`, the operator CLI) work, and the API is not reachable from the internet.
+
+The node performs no access control of its own. Do not add `--rest-api-interface=0.0.0.0:8080` (or `:8080`) to make the API public: that publishes `/subscribe` and every other open route to anyone who can reach the port. If you need the API off-host, for example for an indexer's WebSocket feed:
+
+- keep the node bound to `localhost:8080`;
+- put a reverse proxy in front that terminates TLS and requires authentication;
+- firewall port `8080` so only the proxy can reach it.
+
+[Securing the Node API](/node-operations/securing-the-api) has the full configuration and a checklist.
+
+### Peer discovery
+
+How the node finds other peers is set by `p2p.kadDhtPeerDiscovery.type` in `config.yaml`. It takes one of two values:
+
+| Value        | What the node does                                                                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `continuous` | Connects to the first seednode of `initialPeerList` that answers, and goes back to the seednodes only when it has fewer peers than `thresholdMinConnectedPeers`. Used when `type` is empty.                     |
+| `optimized`  | Keeps up to `maxSeeders` seednodes of `initialPeerList` connected (`0` keeps all of them) and protects them from connection trimming. It tops them up every 5 minutes, or every `refreshIntervalInSec` while it is connected to none. |
+
+The mainnet configuration package sets `type: optimized` with `maxSeeders: 2`. Keep the values from the package unless you have a reason to change them.
+
+`optimized` checks the configuration when the node starts, and the node does not start if:
+
+- `sharding.type` is not `NilListSharder`;
+- an entry of `initialPeerList` is malformed or names the node itself (`continuous` skips those entries instead).
+
+Any other value of `type` also stops the node at start-up, with `unable to select peer discoverer based on type`.
+
 ### Run node in the background the first time
 
 When running in the background, add parameter `--use-log-view` and replace `--rm` for `-d`
@@ -240,7 +291,7 @@ docker run -it -d --restart unless-stopped \
     --network=host \
     --entrypoint=/usr/local/bin/validator \
     kleverapp/klever-go:latest \
-    '--log-save' '--use-log-view' '--rest-api-interface=0.0.0.0:8080'
+    '--log-save' '--use-log-view'
 ```
 
 If you are running your node in the background, you can either verify logs in `./node/logs` folder or use the docker command:
@@ -254,21 +305,65 @@ You can speed up your node's first synchronization by using the FullNode databas
 _For MainNet_
 
 ```bash
-curl -k https://backup.mainnet.klever.org/kleverchain.mainnet.latest.tar.gz \
+curl https://backup.mainnet.klever.org/kleverchain.mainnet.latest.tar.gz \
     | tar -xz -C ./node
 ```
 
 _For TestNet_
 
 ```bash
-curl -k https://backup.testnet.klever.org/kleverchain.testnet.latest.tar.gz   | tar -xz -C ./node
+curl https://backup.testnet.klever.org/kleverchain.testnet.latest.tar.gz   | tar -xz -C ./node
 ```
 
-You can also opt for using fast sync with `--start-in-epoch` flag. This will indicate node to download last epoch only and start sync from there.
+### Fast sync with `--start-in-epoch`
 
-After the first node run, the subsequent commands must remove the flag --start-in-epoch.
+Instead of restoring a backup, a node with an empty `db` folder can start from the current epoch: add `'--start-in-epoch'` to the first run command. The node downloads the start of the current epoch and the state at that point from its peers, then syncs from there. Remove the flag on later runs. A node that already has a database resumes from its last saved block.
 
-This flag is only for node initialization without a db, if the node already has a db, you just need to sync from the last block saved or delete the database and start from the last epoch info.
+With `--start-in-epoch` alone, the node accepts the epoch start block and state that most of its connected peers send, and logs a warning saying so. Use it for disposable observers. For a validator, or a node whose data others rely on (an exchange, an API backend), restore the backup above or start with a checkpoint.
+
+#### Start with a checkpoint
+
+`--start-in-epoch-checkpoint` pins the two epoch start blocks the node starts from to hashes taken from nodes you trust. The node still needs its peers to agree on those blocks, and refuses to start unless their hashes match. All the state it downloads is checked against them.
+
+The trusted nodes must have the `/block/epoch-start/{epoch}` route enabled. If their `api.yaml` predates it, add this under the `block` group:
+
+```yaml
+      - name: /epoch-start/:epoch
+        open: true
+```
+
+1. On at least two independent nodes you trust, read the current epoch, then its checkpoint:
+
+    ```bash
+    EPOCH=$(curl -s localhost:8080/node/status | grep -o '"klv_epoch_number":[0-9]*' | cut -d: -f2)
+    curl -s "localhost:8080/block/epoch-start/$EPOCH" | grep -o '"checkpoint":"[^"]*"' | cut -d'"' -f4
+    ```
+
+    The checkpoint has the form `<epoch>:<hash>:<prevHash>`. Every node you ask must return the same value. If they don't, stop and find out why. An empty result from the second command means the route is disabled on that node, or the node runs a version without it.
+
+2. With an empty `db` folder, run the first-run command with the checkpoint instead of `--start-in-epoch`:
+
+    ```bash
+    docker run -it --rm \
+        --name klever-node \
+        -v $(pwd)/node/config:/opt/klever-blockchain/config/node \
+        -v $(pwd)/node/db:/opt/klever-blockchain/db \
+        -v $(pwd)/node/logs:/opt/klever-blockchain/logs \
+        --network=host \
+        --entrypoint=/usr/local/bin/validator \
+        kleverapp/klever-go:latest \
+        '--log-save' '--start-in-epoch-checkpoint=<epoch>:<hash>:<prevHash>'
+    ```
+
+    Once the blocks are verified, the log shows `epoch start blocks match the checkpoint`. Later runs use the normal commands, without the flag.
+
+Do not leave either flag in the command of a long-running container, such as the background command with `--restart unless-stopped`. After more than about one epoch offline, the node bootstraps from the network again instead of resuming from its database: with `--start-in-epoch` it trusts the peer majority again, and with an old checkpoint it stops with `time is out`.
+
+<Note color="yellow">
+    **Start as soon as you have the checkpoint, at most 6 hours after reading it.** Peers keep the state the node needs only until epoch `<epoch>+2` begins. On MainNet that is 12 hours after `<epoch>` started, so 6 to 12 hours after you read it, and the node must finish downloading the state before then. After that the node stops with `time is out`: read a new checkpoint and start again with an empty `db` folder.
+</Note>
+
+If the node stops with `epoch start block does not match the start in epoch checkpoint`, the blocks its peers agreed on are not the ones your trusted nodes have. Do not fall back to `--start-in-epoch`: check the checkpoint and the peers your node connects to.
 
 
 ### Are You On Windows
@@ -315,13 +410,13 @@ The command for running a node comes with a few settings: it includes mappings f
 ```bash
 docker run -it --rm \
     --name klever-node \
-    -v $(pwd)/node/confgi:/opt/klever-blockchain/config/node \
+    -v $(pwd)/node/config:/opt/klever-blockchain/config/node \
     -v $(pwd)/node/db:/opt/klever-blockchain/db \
     -v $(pwd)/node/logs:/opt/klever-blockchain/logs \
     --network=host \
     --entrypoint=/usr/local/bin/validator \
     kleverapp/klever-go-testnet:latest \
-    '--log-save' '--rest-api-interface=0.0.0.0:8080'
+    '--log-save'
 ```
 When you are done setting up and running your node, you are expected to see information about your node, the blockchain itself, as well as data from your own computer, just like the example below:
 
@@ -329,6 +424,162 @@ When you are done setting up and running your node, you are expected to see info
 *A node running, showing how many blocks were proposed and accepted, current blocks, slots and connected nodes, last generated hash, computational information, epoch and network processes and a basic log info segment.*
 
 
+## Time Synchronization
+
+Consensus runs in fixed time slots, so every validator has to agree on what time it is. A host clock that drifts by a few tens of milliseconds is enough to make your node miss signatures and log `small consensus quorum` warnings. This section explains how the node keeps time and how to set up and monitor the host clock.
+
+### How the node keeps time
+
+The node has its own NTP client. It reads the servers from the `ntp` section of `config.yaml`. The config package ships these values:
+
+```yaml
+ntp:
+  hosts:
+    - time.google.com
+    - time.cloudflare.com
+    - time.windows.com
+    - time.apple.com
+  port: 123
+  timeoutMilliseconds: 100
+  syncPeriodSeconds: 3600
+```
+
+About once per `syncPeriodSeconds` (one hour, plus or minus 20%), the node sends 10 queries to each host. It drops the highest and lowest 30% of the answers and stores the harmonic mean of the rest as a clock offset. Slot and subslot timing then use the host clock plus that offset.
+
+The node does not discipline the host clock. It measures the offset once per sync and adds it until the next sync, so **between syncs the node's time drifts exactly as fast as the host clock drifts**. If the host clock loses 30 ms in an hour, the node's slot timing is up to 30 ms off just before the next sync.
+
+The node also rejects a sync in two cases, and then keeps using the previous offset:
+
+- fewer than about a third of the queries got an answer. The log says `ntp sync FAILED: insufficient responses`. Check that outbound UDP port 123 is open.
+- the measured offset is larger than 1 second. The log says `ntp sync FAILED: offset out of bounds`. The host clock is badly wrong; fix it before anything else.
+
+### Why the host clock still matters
+
+Parts of the node read the host clock directly, without the NTP offset: the P2P layer's message caches and peer timers, and the timestamps in the logs. Even the corrected time is only as stable as the host clock between syncs.
+
+Keep the host clock within **±2 ms of UTC** at all times.
+
+The node container uses the host's clock. Docker containers share the host kernel clock, so time is set up on the host, not inside the container.
+
+### Recommended setup: chrony
+
+Most Debian and Ubuntu installs use `systemd-timesyncd`, a simple client that follows one server and polls it as rarely as every 34 minutes. **chrony** combines several sources, keeps adjusting the clock's frequency continuously, and handles the drifting clocks of cloud VMs much better.
+
+Install it. On Debian and Ubuntu the `chrony` package replaces `systemd-timesyncd`, so apt removes it for you:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y chrony
+sudo systemctl enable --now chrony
+```
+
+In `/etc/chrony/chrony.conf`, use several independent sources:
+
+```
+# Several stratum 1/2 sources for redundancy
+pool 2.debian.pool.ntp.org iburst maxsources 4
+server time.cloudflare.com iburst
+server time.google.com iburst
+
+# Step the clock at start if it is off by more than 1 s, slew it afterwards
+makestep 1.0 3
+
+# Save the measured drift so the clock settles faster after a reboot
+driftfile /var/lib/chrony/chrony.drift
+```
+
+Restart chrony after editing the file:
+
+```bash
+sudo systemctl restart chrony
+```
+
+### Verify the host clock
+
+```bash
+chronyc tracking | grep -E "System time|RMS offset|Frequency"
+chronyc sources -v
+chronyc sourcestats
+```
+
+In `chronyc tracking`, `System time` is the current offset from NTP time and `RMS offset` is its long-term average. Both should stay under 0.002 seconds (2 ms). In `chronyc sources`, the source marked `^*` is the one chrony follows. Several sources should be reachable (`Reach` 377 once they have settled).
+
+If you stay on `systemd-timesyncd`, at least poll more often. In `/etc/systemd/timesyncd.conf`:
+
+```
+[Time]
+PollIntervalMinSec=16
+PollIntervalMaxSec=64
+```
+
+Then run `sudo systemctl restart systemd-timesyncd` and check the result with `timedatectl timesync-status`.
+
+### Monitor clock drift
+
+From v1.7.20, the node publishes two clock metrics. They are on `/node/metrics` in Prometheus text format and on `/node/status` as JSON:
+
+| Metric | Meaning |
+|---|---|
+| `klv_clock_offset_ns` | Offset measured at the last successful sync, in nanoseconds. Negative means the host clock is fast, positive means it is slow. |
+| `klv_clock_last_sync_timestamp` | Unix time, in seconds, of the last successful sync. `0` until the first sync succeeds. |
+
+```bash
+curl -s localhost:8080/node/metrics | grep klv_clock
+```
+
+Alert on two conditions:
+
+- **The host clock is drifting:** `abs(klv_clock_offset_ns)` above your tolerance. A tolerance of 2 ms (`2e6`) matches the target above.
+- **NTP sync has stopped:** `time() - klv_clock_last_sync_timestamp` above twice `syncPeriodSeconds` (7200 s with the default).
+
+For example, as Prometheus alerting rules:
+
+```yaml
+groups:
+  - name: klever-clock
+    rules:
+      - alert: KleverClockOffsetHigh
+        expr: abs(klv_clock_offset_ns) > 2e6
+        for: 5m
+      - alert: KleverNtpSyncStale
+        expr: klv_clock_last_sync_timestamp > 0 and time() - klv_clock_last_sync_timestamp > 7200
+        for: 5m
+```
+
+### Troubleshooting: `small consensus quorum` warnings
+
+The node logs a `worker statistics` warning with `small consensus quorum` when a block carries fewer signatures than the consensus group. To count them:
+
+```bash
+docker logs --since 1h klever-node 2>&1 | grep -c "small consensus quorum"
+```
+
+- **A few per hour** is normal: some validator was slow or offline for a slot.
+- **Dozens per hour** usually means a clock problem, often your own. In one investigation a validator whose host clock drifted 23 to 38 ms between syncs logged about 60 times more warnings than usual. After the host clock was held within ±2 ms, the rate went back to normal.
+
+To check your own clock:
+
+1. Run `chronyc tracking` (or `timedatectl timesync-status`) and look at the current offset.
+2. Check `klv_clock_offset_ns` and `klv_clock_last_sync_timestamp` as described above.
+3. Compare the two timestamps on a `SLOT … BEGINS` log line. The outer one comes from the host clock and the one inside the banner is the node's corrected time. A gap of more than 5 ms means the host clock is not tracking UTC.
+
+### Every block needs 15 of 21 signatures
+
+A block is accepted only when at least 15 of the 21 validators of its consensus group signed it (two thirds plus one). From the FixAuditChangesV7 epoch (6424 on mainnet) this holds for every block, including the first block of an epoch. Before that epoch, the first block of an epoch was accepted with 11 signatures when it came 50 or more slots after the previous block.
+
+A node that receives a block with fewer signatures rejects it with `not enough signatures in block`. For a validator operator, this means:
+
+- If 7 or more of the 21 validators are offline or out of sync, no block is committed until enough of them are back. There is no reduced quorum that restarts the chain at an epoch change.
+- Keep your validator online and its clock synchronized through epoch changes, and run a [fallback node](#how-to-set-up-a-fallback-node) so that a failure of the main node does not take your signature away.
+
+### Cloud VM caveats
+
+Cloud VMs, such as Hetzner Cloud and other KVM-based instances, usually run on `kvm-clock`. The hypervisor adjusts it, and long uptimes or noisy neighbours make it less stable. The `Frequency` line of `chronyc tracking` shows how hard chrony is working to correct it.
+
+If the offset will not stay within ±2 ms with chrony:
+
+- reboot the host periodically, for example every 6 to 12 months;
+- or move the validator to a dedicated-CPU or bare-metal instance.
 
 
 ## How To Stop A Node
@@ -383,6 +634,8 @@ Then you can recreate the node with a new image. Don't forget to delete  the con
 ```bash
 docker rm klever-node
 ```
+
+When the release notes say the config package changed, download the new package as in "Network genesis config" under [How To Run A Node](/node-operations#how-to-run-a-node) before you recreate the container. A new image with an old config package can leave security settings behind, such as authentication on `/log`. Re-apply your own changes to `api.yaml` (credentials) and `config.yaml` (for example `redundancyLevel`) after extracting it.
 
 ## How to Set Up Your Own Indexer
 
@@ -521,17 +774,27 @@ Start your Klever node with the updated configuration. On startup, you should se
 
 This confirms that your node is now acting as an indexer.
 
+<Note>
+  **Known issue in v1.7.23-rc1.** At start-up Elasticsearch refuses the `scdeploys` index template and the `logs` and `scdeploys` aliases, so the node does not create them. The node starts and indexes anyway, as it did on v1.7.22: logs and contract deploys are written to indices named `logs` and `scdeploys`, with the mapping Elasticsearch infers. Do not run v1.7.23-rc0 with the indexer enabled: it stops at start-up on the same refusals.
+</Note>
+
 #### 5. WebSocket Endpoint
 Once the indexer is running, your node will expose a WebSocket endpoint for real-time data:
 ```
-ws://your-node-ip:8080/subscribe
+ws://localhost:8080/subscribe
 ```
+
+The messages it accepts and sends are described in the [Websocket Reference](/api-and-sdk#websocket-reference). If you only need the feed and not your own node, the public mainnet and testnet nodes serve the same endpoint.
+
+The API binds to `localhost` by default, so this endpoint is reachable only from the node host. To serve it to other machines, put a reverse proxy with TLS and authentication in front of it rather than binding the node to all interfaces; see "Keep the node API private" under [How To Run A Node](/node-operations#how-to-run-a-node).
+
 ### Important Notes
 
 **Production Considerations:**
 - **Its is recommended to not run a node as both validator and indexer** - use a dedicated observer node for indexing
 - **Resource intensive** - Elasticsearch requires considerable RAM and storage
 - **Production clusters** - Setting up a production-grade Elasticsearch cluster is beyond the scope of this tutorial. Please refer to the official documentation for detailed instructions.
+- **Contract deploys** - The `scdeploys` index records a deploy or an upgrade only from the events the node itself generates. An event a contract emits with the same name is ignored.
 
 **Resource Requirements:**
 - Minimum 4GB RAM for Elasticsearch JVM
@@ -597,7 +860,7 @@ docker run -it --rm \
     --network=host \
     --entrypoint=/usr/local/bin/validator \
     kleverapp/klever-go:latest \
-    '--log-save' '--rest-api-interface=0.0.0.0:8080'
+    '--log-save'
 ```
 
 ### Monitoring Redundancy Status
@@ -697,6 +960,18 @@ The unjailing process performs several important operations:
    - **Eligibility Wait**: May take 1-3 epochs to become eligible for selection
    - **Selection Process**: Must wait to be selected for active validation again
 
+### How a jailed node reports itself
+
+While a validator is jailed, its node keeps running and reports its state on `/node/metrics` and `/node/status`:
+
+| Metric                     | Value while jailed                                         |
+| -------------------------- | ---------------------------------------------------------- |
+| `klv_node_type`            | `validator`                                                |
+| `klv_peer_type`            | `jailed`                                                   |
+| `klv_live_validator_nodes` | Does not count the jailed node                             |
+
+The terminal UI shows `Consensus slot state: N/A (jailed)`. To alert on a jailed validator, watch `klv_peer_type` on your own node.
+
 ## All Cli Operations
 
 If you are using your local node, you should use the regular command:
@@ -760,6 +1035,7 @@ operator [flags]
 - [operator gov](/node-operations#operator-gov) - governance actions
 - [operator kapps](/node-operations#operator-kapps) - kapps actions
 - [operator kda](/node-operations#operator-kda) - kda actions
+- [operator ms](/node-operations/multisign-cli) - multisign actions: create, sign, and broadcast multisig transactions
 - [operator sign](/node-operations#operator-sign) - sign a transaction
 - [operator tx-by-id](/node-operations#operator-tx-by-id) - get transaction by id
 - [operator validator](/node-operations#operator-validator) - validator actions

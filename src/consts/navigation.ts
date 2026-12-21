@@ -118,6 +118,7 @@ export const navigation: Array<NavGroup> = [
               },
               { title: 'Debugging', href: '/debugging' },
               { title: 'Random Numbers', href: '/random-numbers' },
+              { title: 'Gas and Fees', href: '/gas' },
             ],
           },
           {
@@ -204,7 +205,14 @@ export const navigation: Array<NavGroup> = [
       { title: 'Testnet', href: '/testnet' },
       { title: 'Contracts', href: '/contracts' },
       { title: 'Exchange Integration', href: '/exchange-integration' },
-      { title: 'Node Operations', href: '/node-operations' },
+      {
+        title: 'Node Operations',
+        href: '/node-operations',
+        children: [
+          { title: 'Securing the Node API', href: '/securing-the-api' },
+          { title: 'Multisig Signing from the CLI', href: '/multisign-cli' },
+        ],
+      },
       {
         title: 'Bridge',
         href: '/bridge',
@@ -296,7 +304,8 @@ export const navigation: Array<NavGroup> = [
     title: 'Side Pill',
     links: [
       { title: 'Benchmark Tool', href: '/benchmark-tool' },
-      { title: 'Converting Contract from ETH to Klever', href: '/converting-contract-from-eth-to-klever' }
+      { title: 'Converting Contract from ETH to Klever', href: '/converting-contract-from-eth-to-klever' },
+      { title: 'Commit-Reveal Deadlines', href: '/commit-reveal-deadlines' }
     ],
 
   },

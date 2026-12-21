@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # Keeps the SHA-pinned actions in .github/workflows/ current. Dependabot
+  # updates both the SHA and the "# vX.Y.Z" comment next to it.
+  # npm dependencies are not handled here: security.yml audits them.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Waits a week after a release before proposing it, so a compromised
+    # release has time to be noticed and pulled first.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: chore(ci)
+    labels:
+      - dependencies
+      - github-actions

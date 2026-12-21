@@ -18,7 +18,7 @@ export const bodyTransaction = `{
       "signed": true
     }
   ],
-  "Threshold": 2,
+  "threshold": 2,
   "raw": {
     "RawData": {
       "Nonce": 4,
@@ -75,8 +75,8 @@ Create and handle transactions with multiple signatures accounts:
 
 ### WebSocket
 
-Receive blocks, addresses, transactions and smart contract event logs from WebSocket:
-[Websocket Reference](/api-and-sdk#websocket-reference)
+Receive blocks, transactions, account changes and smart contract event logs in real time over WebSocket:
+[Websocket Reference](#websocket-reference)
 
 ## Checking the status of the transaction
 
@@ -148,20 +148,68 @@ If, for some reason, your transaction was broadcast but doesn't appear in the pr
 
 ## Multisig API reference
 
+The Multisig API stores a transaction while its cosigners collect signatures. It does not broadcast on its own: once the collected weight reaches the permission threshold, the client calls `POST /broadcast/{hash}`. It is available at `https://multisign.mainnet.klever.org` and `https://multisign.testnet.klever.org`.
+
 ### 1. Create a transaction
 
-- You will need to create a transaction with a valid `permissionID`.
-- Your transaction will be stored with the permission addresses and weights.
+- Build the transaction with the node (`POST /transaction/send`) or with an SDK, using the multisig account as `sender` and a valid `permissionID`.
+- Send it to `POST /transaction` together with its `hash`. The `hash` is the transaction hash the node returns: the hex encoding of the 32-byte Blake2b-256 digest of `RawData`. The API recomputes it from the `raw.RawData` you send and rejects the request when they differ, so the raw data and the signatures are always bound to the same hash. A `0x` prefix is not accepted.
+- The transaction is stored under its lower-case hash, which the response returns: `{"status": "OK", "hash": "<lower-case hash>"}`. Upper-case hex is accepted on every endpoint and converted to lower case.
+- The first request may carry no signatures: it creates the pending transaction, stored with the permission addresses and weights.
+
+<Note color="yellow">
+    **Signatures are verified against the hash.** Every signature must be an ed25519 signature of the 32-byte hash, made by one of the addresses of the permission. A request whose `hash` does not match its `raw.RawData`, or that carries a signature from a key outside the permission, is rejected and nothing is stored.
+</Note>
 
 ### 2. Add signatures
 
-- With your transaction saved on our database, you will be able to add the remaining signatures of the missing addresses
+- Each cosigner signs the hash with their key and sends it to the same `POST /transaction` endpoint, with the same `hash` and `raw.RawData` and their signature in `raw.Signature`.
+- Once the transaction is stored, every request must bring at least one new signature. Sending the signatures already collected together with yours is fine: the known ones are ignored and the new one is merged. A request that brings nothing new, whether it repeats stored signatures or carries none, is rejected.
+- The request is read from `hash` and `raw` only. `address`, `signers` and `threshold` in the body are ignored; which signers are marked as signed is decided from the signatures themselves.
 - You can list the transactions, and signers by hash or address.
 
 ### 3. Broadcast
 
-- After all missing signatures, you can broadcast the transaction to the network
-- But you only can do that if the weight of the permission is valid
+- When the weight of the collected signatures reaches the permission threshold, call `POST /broadcast/{hash}`. Before that, the request is rejected with `transaction is not fully signed yet`.
+- The transaction joins a queue per sender account and is sent to the network in nonce order. A `200` means it was queued; a temporary failure to reach the network is retried by the API and is not reported to the caller.
+- A hash that is not stored also returns `200` and does nothing. Check it with `GET /transaction/{hash}` first.
+
+### Delete a pending transaction
+
+- Any signer listed on the pending transaction can remove it with `DELETE /transaction/{hash}`, whether or not they have signed it yet. Deleting drops every signature collected so far.
+- The request must carry a **delete proof**: an ed25519 signature, by one of those signers, over `Blake2b-256("klever-multisign:delete:" || hash)`, where `hash` is the 32 raw bytes of the transaction hash (not its hex). Send it as hex in the body: `{"signature": "<hex>"}`.
+- Pending Tron transactions cannot be deleted through the API; they are removed when broadcast or when they expire.
+
+<Note color="yellow">
+    **Do not sign the transaction hash itself.** The cosignatures stored on a pending transaction are signatures over its hash, and anyone can read them with `GET /transaction/{hash}`. The API accepts only a signature over the delete message above, so a cosignature can never be used to delete a transaction.
+</Note>
+
+Example in Go. A Klever private key is the 32-byte ed25519 seed. A Klever PEM file holds 64 bytes, the seed followed by the public key, so the seed is its first 32 bytes; the Go SDK's `PrivateKey()` already returns the seed. `ed25519.Sign` needs the expanded key, so derive it with `ed25519.NewKeyFromSeed` first:
+
+```go
+txHash, _ := hex.DecodeString(hashHex) // 32 bytes
+msg := blake2b.Sum256(append([]byte("klever-multisign:delete:"), txHash...))
+key := ed25519.NewKeyFromSeed(seed) // seed: 32 bytes (the first 32 of a PEM key)
+signature := hex.EncodeToString(ed25519.Sign(key, msg[:]))
+// DELETE /transaction/{hashHex} with body {"signature": signature}
+```
+
+### Errors
+
+Errors are returned as `{"error": "<reason>"}` unless the table says the body is empty.
+
+| Endpoint | Status | Reason |
+|---|---|---|
+| `POST /transaction` | `400` | `json: Error marshalling json` (the body is not valid JSON), `invalid transaction data: missing raw data, sender or contract`, `invalid transaction hash: must be the 32-byte hash of the raw data`, `invalid signature`, `address has already signed this transaction`, `permission id not found on sender account` |
+| `POST /broadcast/{hash}` | `400` | `failed to validate request`, `invalid transaction hash: must be the 32-byte hash of the raw data`, `transaction is not fully signed yet`, `transaction nonce is lower than account nonce`, `another pending transaction with the same nonce already exists` |
+| `GET /transaction/{hash}` | `400` | `failed to validate request`, `invalid transaction hash: must be the 32-byte hash of the raw data` |
+| `GET /transaction/{hash}` | `404` | No transaction is stored under this hash. Empty body. |
+| `GET /transaction/by-address/{address}` | `400` | `json: Error marshalling json` (the address does not pass validation) |
+| `GET /transaction/by-address/{address}` | `204` | No transaction is stored for this address. Empty body. |
+| `DELETE /transaction/{hash}` | `400` | `failed to validate request`, `invalid transaction hash: must be the 32-byte hash of the raw data`, `missing signature: sign the delete proof of the transaction hash with a listed signer's key`, `invalid signature` (malformed, or not a delete proof by a listed signer), `deleting a Tron transaction requires a signature scheme that is not supported yet` |
+| `DELETE /transaction/{hash}` | `404` | `transaction not found` |
+| `POST /transaction`, `POST /broadcast/{hash}` | `500` | `cannot find account in database`: the `sender` account does not exist on chain. Retrying does not help; the account must exist (receive a transfer) first. |
+| Any | `500` | The API could not reach its storage or the blockchain. The body carries the underlying error. |
 
 ### API Reference
 
@@ -172,7 +220,7 @@ If, for some reason, your transaction was broadcast but doesn't appear in the pr
   code={bodyTransaction}
 	>
   <div>
-  Body example
+  Body example, in the shape the `GET` endpoints return. A `POST` is read from `hash` and `raw` only; `address`, `signers` and `threshold` are ignored on input and filled by the API.
 ```json
 {
   "hash": "bd51a21cb8c364f5b1cc20e44684fe1163bc0767a7051dcd34095d77d010bf5e",
@@ -189,7 +237,7 @@ If, for some reason, your transaction was broadcast but doesn't appear in the pr
       "signed": true
     }
   ],
-  "Threshold": 2,
+  "threshold": 2,
   "raw": {
     "RawData": {
       "Nonce": 4,
@@ -236,192 +284,550 @@ If, for some reason, your transaction was broadcast but doesn't appear in the pr
   title="List all transactions for an address"
 />
 
+<CodeGroup
+  tag="DELETE"
+  label="https://multisign.mainnet.klever.org/transaction/{hash}"
+  title="Delete a pending transaction (requires a delete proof from a listed signer)"
+/>
+
 ## Websocket Reference
 
-Here you will find a guide on establishing a connection to the Blockchain WebSocket client. This guide will walk you through the step-by-step process of connecting and receiving messages.
+A Klever node pushes blocks, transactions, account changes and smart contract event logs over a WebSocket at `/subscribe`. On the same connection you can also query a block or a transaction and change your subscriptions without reconnecting.
 
-**Important:** You need to set up and run your own Klever node with the indexer option enabled to use WebSocket subscriptions.
+### Endpoints
 
-For detailed instructions on setting up your indexer, see: [How to Set Up Your Own Indexer](/node-operations#how-to-set-up-your-own-indexer)
+| Network | Chain ID | URL |
+| ------- | -------- | --- |
+| Mainnet | `108` | `wss://node.mainnet.klever.org/subscribe` |
+| Testnet | `109` | `wss://node.testnet.klever.org/subscribe` |
 
-### How to receive messages:
+The public endpoints need no authentication and are shared by everyone. For a workload that cannot miss events or depend on a shared service, run your own node with the indexer enabled and connect to its `ws://localhost:8080/subscribe`. See [How to Set Up Your Own Indexer](/node-operations#how-to-set-up-your-own-indexer) and [Securing the node API](/node-operations/securing-the-api).
 
-To connect to the Blockchain WebSocket client, follow these steps.
+`/subscribe` has no API key. The only authentication a node can require is HTTP Basic Auth on the WebSocket upgrade, when its operator sets the route to `secured: true`, as the securing page recommends for a node reachable from other machines. The examples below send no credentials: to use them against such a node, add an `Authorization: Basic ...` header to the connection request.
 
-1. Connect to the WebSocket URL.
-2. Establish a connection to it using a WebSocket library or framework of your choice.
-3. After successfully connecting, it's important to send an initial message to subscribe to the desired topics or a specific address or hash. This message should contain the necessary information for the server to understand your subscription preferences.
-4. Once subscribed, you will start receiving messages related to the subscribed topics or a specific address or hash.
+### Connecting
 
-```go
-package main
+1. Open a WebSocket connection to the endpoint.
+2. Send the subscription message as the first message, within 30 seconds.
+3. Read the events the node pushes.
 
-import (
-	"encoding/json"
-	"log"
-	"net/url"
-
-	"github.com/gorilla/websocket"
-)
-
-type EventType string
-
-const (
-	ACCOUNTS          EventType = "accounts"          // receive accounts changed or created, for the given addresses
-	BLOCKS            EventType = "blocks"            // receive all blocks
-	TRANSACTIONS      EventType = "transactions"      // receive all transactions
-	USER_TRANSACTIONS EventType = "user_transactions" // receive transactions involving the given addresses
-	LOGS              EventType = "logs"              // receive smart contract event logs for the given addresses
-)
-
-type Data struct {
-	Types     []EventType `json:"subscribed_types"`
-	Addresses []string    `json:"addresses"`
-}
-
-type Event struct {
-	Type    EventType       `json:"type"`
-	Address string          `json:"address"`
-	Hash    string          `json:"hash"`
-	Data    json.RawMessage `json:"data"`
-}
-
-func main() {
-	// your indexer node
-	u := url.URL{Scheme: "ws", Host: "127.0.0.1:8080", Path: "/subscribe"}
-	log.Printf("connecting to %s", u.String())
-
-	c, _, err := websocket.DefaultDialer.Dial(u.String(), nil)
-	if err != nil {
-		log.Fatal("dial:", err)
-	}
-	defer c.Close()
-
-	done := make(chan struct{})
-
-	go func() {
-		defer close(done)
-		for {
-			_, message, err := c.ReadMessage()
-			if err != nil {
-				log.Println("read:", err)
-				return
-			}
-
-			// marshal the message to Event struct
-			var event Event
-			if err := json.Unmarshal(message, &event); err != nil {
-				log.Println("unmarshal:", err)
-				return
-			}
-
-			switch event.Type {
-			case BLOCKS:
-				log.Println("Received BLOCKS data:", string(event.Data))
-			case ACCOUNTS:
-				log.Println("Received ACCOUNTS data:", string(event.Data))
-			case TRANSACTIONS:
-				log.Println("Received TRANSACTIONS data:", string(event.Data))
-			case USER_TRANSACTIONS:
-				log.Println("Received USER_TRANSACTIONS data:", string(event.Data))
-			case LOGS:
-				log.Println("Received LOGS data:", string(event.Data))
-			default:
-				log.Println("Unknown data ", string(message))
-			}
-
-		}
-	}()
-
-	subMessage := Data{
-		Types:     []EventType{BLOCKS, TRANSACTIONS, ACCOUNTS, LOGS},
-		Addresses: []string{"klv1..."}, // required for ACCOUNTS, USER_TRANSACTIONS and LOGS subscriptions
-	}
-
-	// send the first message to subscribe
-	if err := c.WriteJSON(subMessage); err != nil {
-		log.Println("err: ", err)
-		done <- struct{}{}
-	}
-
-	<-done
-}
-
-```
-
-```javascript
-import useWebSocket from 'react-use-websocket'
-
-export enum WSTopics {
-  accounts = 'accounts', // receive accounts changed or created, for the given addresses
-  blocks = 'blocks', // receive all blocks
-  transactions = 'transactions', // receive all transactions
-  user_transactions = 'user_transactions', // receive transactions involving the given addresses
-  logs = 'logs', // receive smart contract event logs for the given addresses
-}
-
-const socketUrl = "ws://127.0.0.1:8080/subscribe" // your indexer node
-
-const { sendJsonMessage, lastJsonMessage } = useWebSocket(socketUrl, {
-    onOpen: () => {
-      const payload = {
-        addresses: ["klv1...."], // not needed for blocks/transactions, REQUIRED for accounts, user_transactions and logs
-        subscribed_types: [WSTopics.blocks],
-      }
-      sendJsonMessage(payload)
-    }
-})
-```
-
-# Topics
-
-| Topic        | Value        | Requires Addresses |
-| ------------ | ------------ | ------------------- |
-| BLOCKS       | blocks       | No                   |
-| TRANSACTIONS | transactions | No                   |
-| ACCOUNTS     | accounts     | Yes                  |
-| USER_TRANSACTIONS | user_transactions | Yes             |
-| LOGS         | logs         | Yes                  |
-
-## Smart Contract Event Logs (`logs`)
-
-The `logs` topic streams smart-contract execution logs/events for the contract addresses you subscribe to. You must run a node with the indexer option enabled (see [How to Set Up Your Own Indexer](/node-operations#how-to-set-up-your-own-indexer)) — the same requirement as the other WebSocket subscriptions.
-
-A `logs` event's `data` field contains a single log entry:
+The subscription message:
 
 ```json
 {
-  "address": "klv1contract...",
-  "caller": "klv1caller...",
-  "contractId": 0,
-  "status": "success",
-  "resultCode": "Ok",
-  "timestamp": 1234567890,
-  "events": [
+  "addresses": [],
+  "subscribed_types": ["blocks"]
+}
+```
+
+| Field | Description |
+| ----- | ----------- |
+| `subscribed_types` | The event types to receive. Must contain at least one type from the table below. |
+| `addresses` | The `klv1...` addresses to watch. Used by `accounts`, `user_transactions` and `logs`; send `[]` when you subscribe only to `blocks` or `transactions`. |
+
+### Subscription types
+
+| Type | Needs `addresses` | What you receive |
+| ---- | ----------------- | ---------------- |
+| `blocks` | No | Every new block. |
+| `transactions` | No | Every transaction on the network, grouped by block. |
+| `accounts` | Yes | The new state of a watched account each time it changes. |
+| `user_transactions` | Yes | Each transaction a watched address sends or receives. |
+| `logs` | Yes | Each smart contract log entry a watched address takes part in. |
+
+You can combine any of the five types in one connection. `accounts`, `user_transactions` and `logs` deliver nothing until you give them at least one address, in the same message that names the type. Types and addresses pair up only inside one message: the `subscribe` request below explains what that means when you add subscriptions later.
+
+### Events
+
+Every event the node pushes has the same envelope:
+
+```json
+{
+  "type": "blocks",
+  "address": "",
+  "hash": "",
+  "data": {}
+}
+```
+
+| Field | Description |
+| ----- | ----------- |
+| `type` | The subscription type that produced the event. |
+| `address` | The watched address, for `accounts`, `user_transactions` and `logs`. Empty for `blocks` and `transactions`. |
+| `hash` | For `logs`, the hash of the transaction that produced the log. Empty for the other types: read the block or transaction hash from `data.hash`. |
+| `data` | The payload. Its shape depends on `type`, as shown below. |
+
+The samples below are shortened: long hex strings are cut and some fields are left out. Timestamps in events are in milliseconds, except in `logs`, where they are in seconds.
+
+#### `blocks`
+
+`data` is one block.
+
+```json
+{
+  "type": "blocks",
+  "address": "",
+  "hash": "",
+  "data": {
+    "hash": "ebf88d93f91c0adaa4ded34d8c5a3ca15ecf8c722f1914b7ddbb2e88180b366c",
+    "nonce": 34623521,
+    "parentHash": "9bf90daa4dc5612dc6f805109674b9ff742951b0c2945965bf77a8f16a617d7c",
+    "timestamp": 1795463464000,
+    "slot": 34695766,
+    "epoch": 6425,
+    "isEpochStart": false,
+    "size": 391,
+    "txCount": 0,
+    "txHashes": [],
+    "blockRewards": 15000000,
+    "stakingRewards": 15000000,
+    "chainID": "108"
+  }
+}
+```
+
+#### `transactions`
+
+`data` is an array with the transactions of one block.
+
+```json
+{
+  "type": "transactions",
+  "address": "",
+  "hash": "",
+  "data": [
     {
-      "address": "klv1contract...",
-      "identifier": "transfer",
-      "topics": ["746f706963", "..."],
-      "data": ["646174", "..."],
-      "order": 0
+      "hash": "914a6febfe3fb4a2fe28f3b2a491d320a6da3323163d138723c31e67d07008d8",
+      "blockNum": 34623522,
+      "sender": "klv104p4avjw44w909xhuctwq66jf8mykp8agyv4t39zchf3xvjr5e2slkxss2",
+      "nonce": 12672,
+      "timestamp": 1795463468000,
+      "kAppFee": 2000000,
+      "bandwidthFee": 12932100,
+      "status": "success",
+      "resultCode": "Ok",
+      "chainID": "108",
+      "contract": [
+        {
+          "type": 63,
+          "typeString": "SmartContractType",
+          "parameter": {
+            "type": "SCInvoke",
+            "address": "klv1qqqqqqqqqqqqqpgq5ejc7nt4396vnwl4tvvagrjmxzaglx3epuzs5nvk4p"
+          }
+        }
+      ],
+      "receipts": [
+        {
+          "type": 19,
+          "typeString": "SignedBy",
+          "signer": "klv104p4avjw44w909xhuctwq66jf8mykp8agyv4t39zchf3xvjr5e2slkxss2"
+        }
+      ]
     }
   ]
 }
 ```
 
+#### `user_transactions`
+
+`data` is one transaction, in the same shape as an item of the `transactions` array. `address` is the watched address the transaction involves. A transaction between two watched addresses arrives once for each.
+
+The same transaction can also arrive more than once for the same address. The node sends one copy to the sender and one for each transfer receipt whose `to` is a watched address, so a transfer to yourself, or a transaction with two transfers to the same address, arrives twice. Deduplicate on `data.hash`.
+
+```json
+{
+  "type": "user_transactions",
+  "address": "klv1t98a8r7ej26nmqadk8e4hykfxsm6gqelavwrt2l5z3a02xdm8xuq9cx9n5",
+  "hash": "",
+  "data": {
+    "hash": "4c01f831e4673b7e5021979278e6e98458bf2a7ca64c0c6ab9e1df0f807653ae",
+    "blockNum": 34623661,
+    "sender": "klv1t98a8r7ej26nmqadk8e4hykfxsm6gqelavwrt2l5z3a02xdm8xuq9cx9n5",
+    "nonce": 651,
+    "timestamp": 1795464024000,
+    "status": "success",
+    "resultCode": "Ok"
+  }
+}
+```
+
+#### `accounts`
+
+`data` is the account after the change.
+
+```json
+{
+  "type": "accounts",
+  "address": "klv1t98a8r7ej26nmqadk8e4hykfxsm6gqelavwrt2l5z3a02xdm8xuq9cx9n5",
+  "hash": "",
+  "data": {
+    "address": "klv1t98a8r7ej26nmqadk8e4hykfxsm6gqelavwrt2l5z3a02xdm8xuq9cx9n5",
+    "nonce": 652,
+    "balance": 32355548870,
+    "frozenBalance": 0,
+    "unfrozenBalance": 0,
+    "allowance": 0,
+    "permissions": [],
+    "timestamp": 1795464024000,
+    "updatedAt": 1795464024000
+  }
+}
+```
+
+#### `logs`
+
+`data` is one log entry: the events one smart contract call wrote, in the shape the Elasticsearch `logs` index uses. Addresses are `klv1...`; `topics` and `data` are hex.
+
+```json
+{
+  "type": "logs",
+  "address": "klv1qqqqqqqqqqqqqpgq5ejc7nt4396vnwl4tvvagrjmxzaglx3epuzs5nvk4p",
+  "hash": "914a6febfe3fb4a2fe28f3b2a491d320a6da3323163d138723c31e67d07008d8",
+  "data": {
+    "address": "klv1qqqqqqqqqqqqqpgq5ejc7nt4396vnwl4tvvagrjmxzaglx3epuzs5nvk4p",
+    "caller": "klv104p4avjw44w909xhuctwq66jf8mykp8agyv4t39zchf3xvjr5e2slkxss2",
+    "contractId": 0,
+    "timestamp": 1795463468,
+    "status": "success",
+    "resultCode": "Ok",
+    "events": [
+      {
+        "address": "klv1qqqqqqqqqqqqqpgq5ejc7nt4396vnwl4tvvagrjmxzaglx3epuzs5nvk4p",
+        "identifier": "transfer",
+        "topics": ["746f706963"],
+        "data": ["646174"],
+        "order": 0
+      }
+    ]
+  }
+}
+```
+
 | Field | Description |
-| --- | --- |
-| `contractId` | Index of the log-producing contract within the transaction's `Contracts` list. Almost always `0`, since most transactions carry exactly one contract — it is not a contract identifier. |
-| `address` / `caller` | Bech32-encoded contract and caller addresses. `caller` mirrors the producing transaction's sender and is omitted when the transaction can't be matched to the block. |
-| `status` / `resultCode` | Mirror the producing transaction's status/result code, so you can tell a log emitted by a reverted or failed transaction apart from one whose effects actually committed — a transaction can still emit logs on its error path. |
-| `events` | The individual event entries for this log, each with `identifier` and hex-encoded `topics`/`data`, matching the shape used by the Elasticsearch `logs` index. |
-| `isSystemLog` | `true` for events generated internally by the node (e.g. an internal VM error) rather than by contract code, so you can filter node-internal noise out of a live feed. Defaults to `false`/omitted for ordinary contract-emitted events. |
+| ----- | ----------- |
+| `address` | The contract that was called. For a deployment, the deployer. |
+| `caller` | The sender of the transaction that produced the log. |
+| `contractId` | The index of the producing contract within the transaction's contract list. Almost always `0`; it does not identify a contract. |
+| `timestamp` | The block time, in **seconds**, unlike the other event types. |
+| `status`, `resultCode` | The status and result code of the producing transaction. A failed transaction can still write logs on its error path, so check `status` before you act on an event. |
+| `events[].address` | The address that wrote the event: usually a contract, but a wallet for some events the node itself writes. |
+| `events[].identifier` | The event name. |
+| `events[].order` | The event's position within this log entry's `events`. |
+| `events[].isSystemLog` | `true` for an event the node wrote, such as an internal VM error, rather than contract code. Omitted otherwise. |
 
-An entry is delivered to every address it is relevant to: the invoked contract (or the deployer, for a deploy) plus each event's own address. So a subscriber to a nested call's inner contract, or to a just-deployed contract, receives those events too. For node-generated system logs the event address can also be a wallet (for example the caller of a failed call or deploy), so a wallet subscribed to `logs` receives its own failed calls and deploys.
+`caller`, `status` and `resultCode` are omitted when the node cannot match the log to a transaction of the block.
 
-The push envelope's `hash` is the hash of the transaction that produced the log, and its `address` is the address your subscription matched — which is not necessarily the `address` inside `data`.
+A log entry reaches you when a watched address is the entry's `address` or the `address` of any of its events. So watching a contract also delivers logs from calls that reach it from another contract, and watching a wallet delivers the failed calls and deployments it sent. The envelope's `address` is the watched address that matched, which is not always `data.address`.
 
-**Known limitations:**
+Filtering is by address only: you receive every event of a matching entry, whatever its identifier or topics.
 
-- Filtering is by address only — there's no per-event-identifier or per-topic filtering yet. A subscriber receives every log entry for a watched address.
-- No historical replay/backfill — like every other subscription type, `logs` only delivers events produced after you subscribe.
+### Requests
+
+After the subscription message you can send requests at any time. Each request carries an `id` you choose, a `method` and its `params`:
+
+```json
+{
+  "id": "1",
+  "method": "get_block",
+  "params": { "nonce": 34623521 }
+}
+```
+
+The reply repeats your `id`, so you can match replies to requests when several are in flight. It carries `data` on success or `error` on failure:
+
+```json
+{ "id": "1", "data": {} }
+```
+
+```json
+{ "id": "1", "error": "must provide nonce or hash" }
+```
+
+Replies and events share the connection. A message with an `id` field is a reply; a message with a `type` field is an event.
+
+#### `get_transaction`
+
+Returns a transaction by hash.
+
+| Param | Required | Description |
+| ----- | -------- | ----------- |
+| `hash` | Yes | The transaction hash. |
+| `withResults` | No | Include receipts and logs. Defaults to `false`. |
+
+```json
+{
+  "id": "2",
+  "method": "get_transaction",
+  "params": {
+    "hash": "914a6febfe3fb4a2fe28f3b2a491d320a6da3323163d138723c31e67d07008d8",
+    "withResults": true
+  }
+}
+```
+
+#### `get_block`
+
+Returns a block by nonce or by hash. If you send both, the nonce is used.
+
+| Param | Required | Description |
+| ----- | -------- | ----------- |
+| `nonce` | One of `nonce` or `hash` | The block nonce (height). |
+| `hash` | One of `nonce` or `hash` | The block hash. |
+| `withTxs` | No | Include the block's transactions. Defaults to `false`. |
+
+```json
+{
+  "id": "3",
+  "method": "get_block",
+  "params": { "nonce": 34623521, "withTxs": false }
+}
+```
+
+<Note>
+  `get_block` and `get_transaction` return the same format as the node's REST API, which is not the format of the pushed events: the block fields sit under `Header` with capitalized names, byte fields are base64, and `Timestamp` is in seconds.
+</Note>
+
+#### `subscribe`
+
+Adds types and addresses to the connection. Subscriptions add up: each call merges with what the connection already has.
+
+| Param | Required | Description |
+| ----- | -------- | ----------- |
+| `types` | Yes | The types to add. |
+| `addresses` | For `accounts`, `user_transactions` and `logs` | The addresses to watch. |
+
+```json
+{
+  "id": "4",
+  "method": "subscribe",
+  "params": {
+    "types": ["accounts", "user_transactions"],
+    "addresses": ["klv1t98a8r7ej26nmqadk8e4hykfxsm6gqelavwrt2l5z3a02xdm8xuq9cx9n5"]
+  }
+}
+```
+
+The reply is `{"id": "4", "data": "subscribed"}`.
+
+Types and addresses pair up only inside one call. The addresses in a call get the `accounts`, `user_transactions` and `logs` types named in that same call, and nothing else:
+
+- A later call with only `"types": ["user_transactions"]` and no addresses does not reach the addresses you already watch. To add a type to them, send the type and the addresses again.
+- A call with addresses but none of `accounts`, `user_transactions` or `logs` in `types` ignores the addresses. The reply is still `subscribed`.
+
+The same rule applies to the subscription message that opens the connection.
+
+#### `unsubscribe`
+
+Removes types and addresses from the connection, and leaves the rest untouched.
+
+| Param | Required | Description |
+| ----- | -------- | ----------- |
+| `types` | Yes | The types to remove. |
+| `addresses` | For `accounts`, `user_transactions` and `logs` | The addresses to stop watching. |
+
+```json
+{
+  "id": "5",
+  "method": "unsubscribe",
+  "params": { "types": ["transactions"] }
+}
+```
+
+The reply is `{"id": "5", "data": "unsubscribed"}`. For an address, only the named type is removed: an address watched for several of `accounts`, `user_transactions` and `logs` keeps the others.
+
+### Errors
+
+**In the connection request.** A node that has reached its connection limit refuses the WebSocket upgrade with HTTP 503 and the body `{"error":"too many websocket connections"}`, before any message is exchanged. Wait and try again.
+
+**In the subscription message.** The node answers with an error that has no `id` and closes the connection:
+
+| Error | Cause |
+| ----- | ----- |
+| `subscribed_types must not be empty` | `subscribed_types` is missing, empty or misspelled. |
+| `invalid subscription type: ...` | A type is not one of the five above. Note the plural in `blocks` and `transactions`. |
+| `too many addresses in a single subscribe` | More than 10,000 addresses in the message. |
+| `subscription address exceeds the maximum length of 62 bytes` | An entry in `addresses` is longer than a `klv1...` address. |
+
+If the first message is not valid JSON, or does not arrive within 30 seconds, the node closes the connection without an error message.
+
+**In a request.** The node answers with the error and your `id`, and the connection stays open:
+
+| Error | Cause |
+| ----- | ----- |
+| `invalid json: ...` | The message is not valid JSON. The reply has an empty `id`. |
+| `unknown method: ...` | `method` is not one of the four methods. |
+| `missing required param: hash` | `get_transaction` without `hash`. |
+| `must provide nonce or hash` | `get_block` without `nonce` or `hash`. |
+| `invalid params: ...` | The request has no `params`, or a param has the wrong JSON type, such as a `nonce` sent as a string. |
+| `transaction not found` | `get_transaction` with a hash the node does not have. |
+| `block not found` | `get_block` with a nonce or hash the node does not have. |
+| `invalid subscription type: ...` | `subscribe` or `unsubscribe` with an unknown type. |
+| `too many addresses in a single subscribe: ...` | `subscribe` with more than 10,000 addresses. |
+| `subscription address exceeds the maximum length of 62 bytes` | `subscribe` with an entry in `addresses` longer than a `klv1...` address. |
+| `address subscription limit reached for this connection (max 50000)` | The connection already watches the maximum number of addresses. |
+| `query not supported: facade unavailable` | The node does not answer `get_transaction` and `get_block` over WebSocket. |
+| `internal error` | The node failed while handling the request. |
+
+### Connection lifecycle
+
+- The node sends a ping frame every 15 seconds and closes the connection if it gets no pong within 30 seconds. Browsers and most WebSocket libraries answer pings for you.
+- To disconnect, close the WebSocket. The node drops all subscriptions of a closed connection, so subscribe again after you reconnect.
+- Connections do drop: nodes restart and networks fail. Reconnect with a delay that grows after each failed attempt.
+
+### Limits
+
+| Limit | Value |
+| ----- | ----- |
+| Addresses in one subscription message or `subscribe` request | 10,000 |
+| Addresses watched by one connection | 50,000 |
+
+To watch more addresses, split them across connections. These are the node defaults. If you run your own node you can change them, along with the connection limits; see [WebSocket limits](/node-operations/securing-the-api#websocket-limits).
+
+### Do not assume you receive every event
+
+The feed is best effort. When the node's event queue or your connection's buffer is full, the node drops the event rather than wait for a slow client. It does not send it again and does not tell you. You also miss everything that happens while you are disconnected.
+
+Replies to your requests go through the same per-connection buffer and are dropped the same way. A `get_block` or `subscribe` sent while your client is behind on reading can go unanswered, so give every request a timeout and send it again when the timeout expires.
+
+To detect and repair gaps:
+
+1. Subscribe to `blocks` and keep the `nonce` of the last block you processed.
+2. Block nonces increase by one. If a block arrives with a nonce greater than the last one plus one, you missed the blocks in between.
+3. Fetch each missing block with the `get_block` request, or over REST with `GET /block/by-nonce/{nonce}` on the [node API](https://node.mainnet.klever.org/swagger/index.html).
+4. Do the same check when you reconnect, before you trust new events.
+
+If you act on transactions or account changes, such as crediting a deposit, confirm them from the blocks you fetched instead of relying only on the pushed event.
+
+### Examples
+
+Both examples subscribe to `blocks` on mainnet, print each block and report gaps in the nonce sequence. To use testnet, change the URL to `wss://node.testnet.klever.org/subscribe`.
+
+<CodeGroup>
+
+```go {{ title: 'Go' }}
+package main
+
+import (
+	"encoding/json"
+	"log"
+
+	"github.com/gorilla/websocket"
+)
+
+const endpoint = "wss://node.mainnet.klever.org/subscribe"
+
+type Subscription struct {
+	Addresses []string `json:"addresses"`
+	Types     []string `json:"subscribed_types"`
+}
+
+type Event struct {
+	Type    string          `json:"type"`
+	Address string          `json:"address"`
+	Data    json.RawMessage `json:"data"`
+	Error   string          `json:"error"`
+}
+
+type Block struct {
+	Nonce   uint64 `json:"nonce"`
+	Hash    string `json:"hash"`
+	TxCount int    `json:"txCount"`
+}
+
+func main() {
+	conn, _, err := websocket.DefaultDialer.Dial(endpoint, nil)
+	if err != nil {
+		log.Fatal("dial: ", err)
+	}
+	defer conn.Close()
+
+	// The first message must be the subscription.
+	sub := Subscription{
+		Addresses: []string{},
+		Types:     []string{"blocks"},
+	}
+	if err := conn.WriteJSON(sub); err != nil {
+		log.Fatal("subscribe: ", err)
+	}
+
+	var lastNonce uint64
+	for {
+		_, message, err := conn.ReadMessage()
+		if err != nil {
+			log.Fatal("read: ", err)
+		}
+
+		var event Event
+		if err := json.Unmarshal(message, &event); err != nil {
+			log.Println("skipping message: ", err)
+			continue
+		}
+		if event.Error != "" {
+			log.Fatal("node error: ", event.Error)
+		}
+		if event.Type != "blocks" {
+			continue
+		}
+
+		var block Block
+		if err := json.Unmarshal(event.Data, &block); err != nil {
+			log.Println("skipping block: ", err)
+			continue
+		}
+
+		if lastNonce != 0 && block.Nonce > lastNonce+1 {
+			log.Printf("missed blocks %d to %d, fetch them with get_block", lastNonce+1, block.Nonce-1)
+		}
+		lastNonce = block.Nonce
+
+		log.Printf("block %d %s txs=%d", block.Nonce, block.Hash, block.TxCount)
+	}
+}
+```
+
+```js {{ title: 'JavaScript' }}
+// Runs in browsers and in Node.js 22 or newer, which have WebSocket built in.
+const endpoint = 'wss://node.mainnet.klever.org/subscribe'
+
+const socket = new WebSocket(endpoint)
+let lastNonce = 0
+
+socket.addEventListener('open', () => {
+  // The first message must be the subscription.
+  socket.send(
+    JSON.stringify({
+      addresses: [],
+      subscribed_types: ['blocks'],
+    }),
+  )
+})
+
+socket.addEventListener('message', (message) => {
+  const event = JSON.parse(message.data)
+
+  if (event.error) {
+    console.error('node error:', event.error)
+    return
+  }
+  if (event.type !== 'blocks') {
+    return
+  }
+
+  const block = event.data
+  if (lastNonce !== 0 && block.nonce > lastNonce + 1) {
+    console.warn(
+      `missed blocks ${lastNonce + 1} to ${block.nonce - 1}, fetch them with get_block`,
+    )
+  }
+  lastNonce = block.nonce
+
+  console.log(`block ${block.nonce} ${block.hash} txs=${block.txCount}`)
+})
+
+socket.addEventListener('close', (event) => {
+  console.log('connection closed:', event.code)
+})
+```
+
+</CodeGroup>
