@@ -477,7 +477,7 @@ The same transaction can also arrive more than once for the same address. The no
 
 #### `logs`
 
-`data` is one log entry: the events one smart contract call wrote, in the shape the Elasticsearch `logs` index uses. Addresses are `klv1...`; `topics` and `data` are hex.
+`data` is one log entry: the events one transaction's contract execution wrote, in the shape the Elasticsearch `logs` index uses. Addresses are `klv1...`; `topics` and `data` are hex.
 
 ```json
 {
@@ -518,7 +518,9 @@ The same transaction can also arrive more than once for the same address. The no
 
 `caller`, `status` and `resultCode` are omitted when the node cannot match the log to a transaction of the block.
 
-A log entry reaches you when a watched address is the entry's `address` or the `address` of any of its events. So watching a contract also delivers logs from calls that reach it from another contract, and watching a wallet delivers the failed calls and deployments it sent. The envelope's `address` is the watched address that matched, which is not always `data.address`.
+A log entry reaches you when a watched address is the entry's `address` or the `address` of any of its events. So watching a contract also delivers logs from calls that reach it from another contract. Watching a wallet delivers the entries where an event the node writes carries its address, such as its failed calls, its deployments and its KDA transfers. To follow every call a wallet makes, use `user_transactions` or watch the contract.
+
+Each connection receives an entry once, even when it watches several of the entry's addresses. The envelope's `address` is the first watched address that matched, checking the entry's `address` first and then its events' addresses in order, so it is not always `data.address`.
 
 Filtering is by address only: you receive every event of a matching entry, whatever its identifier or topics.
 
