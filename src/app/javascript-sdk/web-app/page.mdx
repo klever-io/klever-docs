@@ -49,7 +49,7 @@ function SendButton() {
       const result = await sendKLV('klv1receiver...', parseKLV('10'))
       console.log('Transaction hash:', result.hash)
       const confirmed = await provider.waitForTransaction(result.hash)
-      console.log('Confirmed in block:', confirmed?.blockNum)
+      console.log('Status:', confirmed?.status, 'in block', confirmed?.blockNum)
     }
   }
 
@@ -200,7 +200,7 @@ function TransferForm() {
         {isLoading ? 'Sending...' : 'Send KLV'}
       </button>
       {error && <p style={{ color: 'red' }}>{error.message}</p>}
-      {data && <p>Success! Hash: {data.hash}</p>}
+      {data && <p>Sent! Hash: {data.hash}</p>}
     </form>
   )
 }
@@ -234,7 +234,7 @@ sendButton.onclick = async () => {
   })
   console.log('Hash:', result.hash)
   const confirmed = await provider.waitForTransaction(result.hash)
-  console.log('Confirmed in block:', confirmed?.blockNum)
+  console.log('Status:', confirmed?.status, 'in block', confirmed?.blockNum)
 }
 ```
 

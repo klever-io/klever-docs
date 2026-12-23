@@ -124,7 +124,7 @@ const txHash = await provider.sendRawTransaction(signedTx)
 // Simple wait
 const tx = await provider.waitForTransaction(txHash)
 if (tx) {
-  console.log(`Confirmed in block ${tx.blockNum}`)
+  console.log(`Status: ${tx.status}, in block ${tx.blockNum}`)
 }
 
 // Wait with progress updates
@@ -139,9 +139,6 @@ const confirmedTx = await provider.waitForTransaction(
       case 'confirming':
         console.log(`Confirming... ${data.confirmations}/${data.required}`)
         break
-      case 'failed':
-        console.error('Transaction failed!')
-        break
       case 'timeout':
         console.warn('Transaction timeout')
         break
@@ -151,6 +148,8 @@ const confirmedTx = await provider.waitForTransaction(
 
 if (confirmedTx?.status === 'success') {
   console.log('Transaction successful!')
+} else if (confirmedTx) {
+  console.error('Transaction failed:', confirmedTx.resultCode)
 }
 ```
 

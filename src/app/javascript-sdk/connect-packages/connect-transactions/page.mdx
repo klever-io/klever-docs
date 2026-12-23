@@ -58,14 +58,16 @@ const tx = TransactionBuilder.create()
   .buildProto({
     chainId: '108', // Mainnet
     fees: {
-      kAppFee: 500000,
-      bandwidthFee: 100000,
+      kAppFee: 1000000,
+      bandwidthFee: 2000000,
     },
   })
 
 await tx.sign(privateKey)
 // Later: provider.sendRawTransaction(tx.toHex())
 ```
+
+These fees are what a one-contract KLV transfer costs on mainnet, and the node refuses a transaction whose fees are below its cost. `kAppFee` depends on the contract type, and transaction data raises `bandwidthFee`: see [the network parameters](/smart-contracts/reference/gas).
 
 ## Building Modes
 
@@ -105,8 +107,8 @@ const tx = TransactionBuilder.create()
   .buildProto({
     chainId: '108',
     fees: {
-      kAppFee: 500000,
-      bandwidthFee: 100000,
+      kAppFee: 1000000,
+      bandwidthFee: 2000000,
     },
   })
 
@@ -499,7 +501,7 @@ const tx = TransactionBuilder.create()
   .transfer({ receiver: 'klv1...', amount: '1000000' })
   .buildProto({
     chainId: '108',
-    fees: { kAppFee: 500000, bandwidthFee: 100000 },
+    fees: { kAppFee: 1000000, bandwidthFee: 2000000 },
   })
 
 await tx.sign(privateKey)
@@ -523,7 +525,7 @@ for (let i = 0; i < 10; i++) {
     .transfer({ receiver: recipients[i], amount: '1000000' })
     .buildProto({
       chainId: '108',
-      fees: { kAppFee: 500000, bandwidthFee: 100000 },
+      fees: { kAppFee: 1000000, bandwidthFee: 2000000 },
     })
 
   await tx.sign(privateKey)
@@ -543,7 +545,7 @@ const tx = TransactionBuilder.create()
   .transfer({ receiver: 'klv1...', amount: '1000000' })
   .buildProto({
     chainId: '108',
-    fees: { kAppFee: 500000, bandwidthFee: 100000 },
+    fees: { kAppFee: 1000000, bandwidthFee: 2000000 },
   })
 
 // Get transaction hash bytes for hardware wallet

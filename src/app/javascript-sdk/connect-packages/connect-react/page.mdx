@@ -176,7 +176,7 @@ function TransactionDemo() {
   const handleSendKLV = async () => {
     const result = await sendKLV('klv1receiver...', parseKLV('100'))
     const confirmed = await provider.waitForTransaction(result.hash)
-    console.log('Confirmed in block:', confirmed?.blockNum)
+    console.log('Status:', confirmed?.status, 'in block', confirmed?.blockNum)
   }
 
   // Send KDA tokens
@@ -211,7 +211,7 @@ function TransactionDemo() {
       <button onClick={handleContractCall} disabled={isLoading}>Call Contract</button>
       {isLoading && <p>Transaction in progress...</p>}
       {error && <div><p>{error.message}</p><button onClick={reset}>Try Again</button></div>}
-      {data && <p>Success! Hash: {data.hash}</p>}
+      {data && <p>Sent! Hash: {data.hash}</p>}
     </div>
   )
 }
