@@ -1,0 +1,12 @@
+# Links lychee skips (one regular expression per line), read by the
+# Check Links workflow (.github/workflows/check-links.yml).
+
+# These hosts answer 403 to automated clients (bot protection), so lychee
+# cannot tell a working link from a broken one there. They open in a browser.
+^https?://support\.klever\.org
+^https?://(www\.)?(x|twitter)\.com
+^https?://(www\.)?npmjs\.com
+
+# The hosted MCP server endpoint answers POST only (405 to a GET); it is
+# linked so readers can copy it into their MCP client.
+^https://mcp\.klever\.org/mcp$
