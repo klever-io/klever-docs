@@ -100,6 +100,16 @@ From the same epoch, each asset in a transfer a contract sends counts toward the
 
 Going over any of them fails the call with `max calls reached` (`too many built-in functions calls`, `too many KDA transfers` or `too many reads from trie`), with the same consequences as running out of gas.
 
+### Stack and locals limits
+
+From v1.7.23, the VM also limits how much stack a call can use and how many local variables a function can declare. Both limits are constants in the VM executor, not gas schedule values, and they are the same on every node.
+
+- **Stack budget.** Every function the contract enters adds a weight to the call: the number of its parameters, plus its locals, plus the most values it holds on the operand stack at once, plus 8. A call may use a total weight of 2,400. The function that would go over it does not run, and the call fails with `VMExecutionFailed` (62) and the message `execution failed`, with the same consequences as running out of gas. In practice this stops recursion at about 80 to 150 levels, fewer when the functions have many locals. Before, a contract ran out of stack at a point that depended on the node's environment.
+- **Locals per function.** A function may declare at most 4,000 locals in total, however they are grouped in the compiled code. A deploy or an upgrade with a function over the limit fails as invalid contract code. Before, the limit applied to each group of locals, not to the function.
+- **Gas for locals.** A function pays `LocalAllocate` for each local beyond the first `LocalsUnmetered` (100), counted once for the whole function. Before, each group of locals had its own 100 uncharged locals.
+
+No contract on mainnet came near these limits before the release: the deepest call used a weight of 378, and the largest function had 58 locals.
+
 ## Running out of gas
 
 If a call needs more gas than its limit, at any point, it fails with result code `VMOutOfGas`. The same happens before execution starts if the gas limit cannot even pay for loading the code.

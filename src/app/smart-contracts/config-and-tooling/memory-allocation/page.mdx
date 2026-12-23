@@ -65,6 +65,10 @@ To see what your contract declares, inspect the memory section of the build outp
 wasm-objdump -x output/<contract>.wasm | grep -A1 "Memory\["
 ```
 
+### Stack and locals
+
+Linear memory is not the only limit. From v1.7.23, each call also has a fixed stack budget, and a function can declare at most 4,000 locals. A call that goes over the stack budget fails with `VMExecutionFailed`, and code with a function over the locals limit can't be deployed. See [Stack and locals limits](/smart-contracts/reference/gas#stack-and-locals-limits).
+
 ### Read the live values, do not hard-code them
 
 `MaxMemoryGrow`, `MaxMemoryGrowDelta` and `MemoryGrow` are gas schedule values. The gas schedule is selected per epoch by the `gasScheduleByEpochs` entry in the node's `enableEpochs.yaml`, which ships with each release, so a release can change them; mainnet currently uses [`gasScheduleV1.yaml`](https://github.com/klever-io/klever-go/blob/develop/config/node/gasScheduleV1.yaml). The 20-page limit is fixed in the VM executor and changes only with a new executor version. None of these limits can be changed by a governance proposal.
