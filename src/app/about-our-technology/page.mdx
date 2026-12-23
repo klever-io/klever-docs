@@ -181,7 +181,7 @@ docker run -it --rm \
 
 **When the asset changes owner**
 
-From the FixAuditChangesV7 epoch (6424 on mainnet), the pool follows the asset when its owner changes with the `ChangeOwner` trigger. If the pool's admin address was the previous owner, the new owner becomes the admin, and the previous owner can no longer withdraw from the pool or update it. An admin address that was set to another account stays. See [KDAPool](/contract-details#asset-trigger-kdapool).
+The pool follows the asset when its owner changes with the `ChangeOwner` trigger. From the FixAuditChangesV7 epoch (6424 on mainnet), if the pool's admin address was the previous owner, the new owner becomes the admin too, and the previous owner can no longer withdraw from the pool or update it. Before, the previous owner stayed as the admin. An admin address that was set to another account stays. See [KDAPool](/contract-details#asset-trigger-kdapool).
 
 **When a transaction that pays its fee in a KDA fails**
 

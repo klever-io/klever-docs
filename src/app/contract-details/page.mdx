@@ -315,9 +315,9 @@ Ex: When Fixed ratio for KLV is 1,and the Fixed ratio for KDA is 2, the cost wil
 
 > **Warning: Always use testnet to test the KDAPool ratio before spending real assets.**
 
-The asset owner and the pool's `adminAddress` can withdraw from the pool. Only the asset owner can change it.
+The asset owner and the pool's `adminAddress` can withdraw from the pool and update it.
 
-From the FixAuditChangesV7 epoch (6424 on mainnet), a `ChangeOwner` trigger also moves the pool to the new owner. If the `adminAddress` was the previous owner, it becomes the new owner. An `adminAddress` that was set to another account stays as it is. After the change, the previous owner can no longer withdraw from the pool (`asset pool invalid address`) or update it (`account is not the owner`). The new owner can set another `adminAddress` with `UpdateKDAFeePool`.
+A `ChangeOwner` trigger moves the pool to the new owner, who can then withdraw from it and update it. From the FixAuditChangesV7 epoch (6424 on mainnet), if the `adminAddress` was the previous owner, it becomes the new owner too, and the previous owner can no longer withdraw from the pool (`asset pool invalid address`) or update it (`account is not the owner`). Before, the previous owner stayed as the `adminAddress`. An `adminAddress` that was set to another account stays as it is, and the new owner can replace it with `UpdateKDAFeePool`.
 
 <div id="asset-trigger-role-structure" />
 <br />
@@ -559,7 +559,7 @@ Changes the parameters of a marketplace
 
 From the FixAuditChangesV7 epoch (6424 on mainnet), a sell order follows these rules:
 
-- `currencyId` must be KLV or a fungible asset. An NFT's ID (`COLLECTION/NONCE`) fails with `invalid currency id`, and an NFT or SFT collection fails with `invalid value provided`.
+- `currencyId` must be KLV or a fungible asset. An NFT's ID (`COLLECTION/NONCE`) is refused with `invalid currency id` before the transaction reaches a block, and an NFT or SFT collection fails with `invalid value provided`.
 - The seller must hold the NFT. An NFT the seller no longer holds fails with `asset was not found`.
 - An NFT that is already listed in an open order can't be listed again. The second Sell fails with `invalid value provided`, and the first order is not changed.
 - Every order gets its own ID. A Sell whose order ID is already in use fails with `invalid value provided`. Before, two listings made through the same marketplace smart contract could get the same order ID, and the second replaced the first. See the advisory [GHSA-3c6v-2h29-hvrj](https://github.com/klever-io/klever-go/security/advisories/GHSA-3c6v-2h29-hvrj), fixed in v1.7.23.
@@ -582,7 +582,7 @@ Creates a buy (or bid) order for a given market sell order.
 
 **_For MarketBuy, send the `amount` parameter with the `currencyId` precision only._**
 
-From the FixAuditChangesV7 epoch (6424 on mainnet), `currencyId` must be KLV or a fungible asset, for ITOBuy and MarketBuy. An NFT's ID (`COLLECTION/NONCE`) fails with `invalid currency id`. See the rules for [ITO packs](#ito-pack-currency) and for [sell orders](#sell-rules).
+From the FixAuditChangesV7 epoch (6424 on mainnet), `currencyId` must be KLV or a fungible asset, for ITOBuy and MarketBuy. An NFT's ID (`COLLECTION/NONCE`) is refused with `invalid currency id` before the transaction reaches a block. See the rules for [ITO packs](#ito-pack-currency) and for [sell orders](#sell-rules).
 
 ## Cancel Market Order
 
