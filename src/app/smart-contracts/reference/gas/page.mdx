@@ -100,6 +100,8 @@ From the same epoch, each asset in a transfer a contract sends counts toward the
 
 Going over any of them fails the call with `max calls reached` (`too many built-in functions calls`, `too many KDA transfers` or `too many reads from trie`), with the same consequences as running out of gas.
 
+<div id="stack-and-locals-limits" />
+
 ### Stack and locals limits
 
 From v1.7.23, the VM also limits how much stack a call can use and how many local variables a function can declare. Both limits are constants in the VM executor, not gas schedule values, and they are the same on every node.
