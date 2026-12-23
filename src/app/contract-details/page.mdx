@@ -32,7 +32,7 @@ Transfer assets to another address.
 | <input type="checkbox"  disabled/> | kda          | string | AssetID. If empty, defaults to KLV                                                                                       |
 | <input type="checkbox"  disabled/> | kdaRoyalties | number | Transfer royalties to pay if a fungible token has enabled the Transfer Percentage Royalties. See [Royalties](/royalties) |
 
-From the FixAuditChangesV7 epoch (6424 on mainnet), an NFT can be transferred only by the account that holds it. A transfer of an NFT the sender no longer holds fails with `asset was not found`. The same rule applies to [Sell](#sell), and to the `Burn` and `Wipe` [Asset Triggers](#asset-trigger), which fail with `invalid argument`.
+An NFT can be transferred only by the account that holds it. A transfer of an NFT the sender does not hold fails with `asset was not found`. From the FixAuditChangesV7 epoch (6424 on mainnet), the same check also refuses an account whose record of the NFT no longer holds it. This applies to Transfer, to [Sell](#sell), and to the `Burn` (the sender must hold the NFT) and `Wipe` (the target account must hold it) [Asset Triggers](#asset-trigger). A Burn or Wipe refused this way fails with result code `AssetError` and no `Error` receipt; a smart contract that makes the call gets `invalid argument`.
 
 ## Freeze
 
@@ -317,7 +317,7 @@ Ex: When Fixed ratio for KLV is 1,and the Fixed ratio for KDA is 2, the cost wil
 
 The asset owner and the pool's `adminAddress` can withdraw from the pool and update it.
 
-A `ChangeOwner` trigger moves the pool to the new owner, who can then withdraw from it and update it. From the FixAuditChangesV7 epoch (6424 on mainnet), if the `adminAddress` was the previous owner, it becomes the new owner too, and the previous owner can no longer withdraw from the pool (`asset pool invalid address`) or update it (`account is not the owner`). Before, the previous owner stayed as the `adminAddress`. An `adminAddress` that was set to another account stays as it is, and the new owner can replace it with `UpdateKDAFeePool`.
+A `ChangeOwner` trigger moves the pool to the new owner, who can then withdraw from it and update it. From the FixAuditChangesV7 epoch (6424 on mainnet), if the `adminAddress` was the previous owner, it becomes the new owner too, and the previous owner can no longer withdraw from the pool (`asset pool invalid address`) or update it (`account is not the owner`). Before, the previous owner stayed as the `adminAddress`. An `adminAddress` that was set to another account stays as it is, and the new owner can replace it with `UpdateKDAFeePool`. A pool whose asset changed owner before that epoch keeps the `adminAddress` it had: the current owner can check it and replace it with `UpdateKDAFeePool`.
 
 <div id="asset-trigger-role-structure" />
 <br />
@@ -557,12 +557,12 @@ Changes the parameters of a marketplace
 
 <div id="sell-rules" />
 
-From the FixAuditChangesV7 epoch (6424 on mainnet), a sell order follows these rules:
+A sell order follows these rules:
 
-- `currencyId` must be KLV or a fungible asset. An NFT's ID (`COLLECTION/NONCE`) is refused with `invalid currency id` before the transaction reaches a block, and an NFT or SFT collection fails with `invalid value provided`.
-- The seller must hold the NFT. An NFT the seller no longer holds fails with `asset was not found`.
-- An NFT that is already listed in an open order can't be listed again. The second Sell fails with `invalid value provided`, and the first order is not changed.
-- Every order gets its own ID. A Sell whose order ID is already in use fails with `invalid value provided`. Before, two listings made through the same marketplace smart contract could get the same order ID, and the second replaced the first. See the advisory [GHSA-3c6v-2h29-hvrj](https://github.com/klever-io/klever-go/security/advisories/GHSA-3c6v-2h29-hvrj), fixed in v1.7.23.
+- From the FixAuditChangesV7 epoch (6424 on mainnet), `currencyId` must be KLV or a fungible asset. An NFT's ID (`COLLECTION/NONCE`) is refused with `invalid currency id` before the transaction reaches a block, and an NFT or SFT collection fails with `invalid value provided`.
+- The seller must hold the NFT. An NFT the seller does not hold fails with `asset was not found`.
+- An NFT that is already listed in an open order can't be listed again, and the first order is not changed. From the FixAuditChangesV7 epoch (6424 on mainnet), the second Sell fails with `invalid value provided`; before, it failed with `asset was not found`.
+- From the FixAuditChangesV7 epoch (6424 on mainnet), every order gets its own ID. A Sell whose order ID is already in use fails with `invalid value provided`. Before, two listings made through the same marketplace smart contract could get the same order ID, and the second replaced the first. See the advisory [GHSA-3c6v-2h29-hvrj](https://github.com/klever-io/klever-go/security/advisories/GHSA-3c6v-2h29-hvrj), fixed in v1.7.23.
 
 ## Buy
 
