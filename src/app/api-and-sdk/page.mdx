@@ -600,7 +600,7 @@ The reply is `{"id": "5", "data": "unsubscribed"}`. For an address, only the nam
 | `invalid subscription type: ...` | A type is not one of the four above. Note the plural in `blocks` and `transactions`. |
 | `too many addresses in a single subscribe` | More than 10,000 addresses in the message. |
 | `subscription address exceeds the maximum length of 62 bytes` | An entry in `addresses` is longer than a `klv1...` address. |
-| `address subscription budget reached` | The connections from your IP address, or all connections on the node, already watch the maximum number of addresses. |
+| `address subscription budget reached` | The connections from your IP address (for IPv6, your /56 network), or all connections on the node, already watch the maximum number of addresses. |
 
 If the first message is not valid JSON, or does not arrive within 30 seconds, the node closes the connection without an error message.
 
@@ -619,7 +619,7 @@ If the first message is not valid JSON, or does not arrive within 30 seconds, th
 | `too many addresses in a single subscribe: ...` | `subscribe` with more than 10,000 addresses. |
 | `subscription address exceeds the maximum length of 62 bytes` | `subscribe` with an entry in `addresses` longer than a `klv1...` address. |
 | `address subscription limit reached for this connection (max 50000)` | The connection already watches the maximum number of addresses. |
-| `address subscription budget reached` | The connections from your IP address, or all connections on the node, already watch the maximum number of addresses. |
+| `address subscription budget reached` | The connections from your IP address (for IPv6, your /56 network), or all connections on the node, already watch the maximum number of addresses. |
 | `subscribe rate limit exceeded` | The connection sent `subscribe` or `unsubscribe` requests too fast. Wait and send it again. |
 | `query not supported: facade unavailable` | The node does not answer `get_transaction` and `get_block` over WebSocket. |
 | `internal error` | The node failed while handling the request. |
@@ -636,11 +636,11 @@ If the first message is not valid JSON, or does not arrive within 30 seconds, th
 | ----- | ----- |
 | Addresses in one subscription message or `subscribe` request | 10,000 |
 | Addresses watched by one connection | 50,000 |
-| Addresses watched by all connections from one IP address | 100,000 |
+| Addresses watched by all connections from one IP address (for IPv6, one /56 network). An address watched on two connections counts twice | 100,000 |
 | Addresses watched on the whole node | 2,000,000 |
 | `subscribe` and `unsubscribe` requests on one connection | 10 per second, after a burst of 20 |
 
-To watch more addresses, split them across connections, up to the limit for your IP address. These are the node defaults. If you run your own node you can change them, along with the connection limits; see [WebSocket limits](/node-operations/securing-the-api#websocket-limits).
+To watch more addresses, split them across connections, up to the limit for your IP address. These are the node defaults. If you run your own node you can change them, along with the connection limits; see [WebSocket limits](/node-operations/securing-the-api#web-socket-limits).
 
 ### Do not assume you receive every event
 

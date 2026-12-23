@@ -57,7 +57,7 @@ Ships **enabled and unauthenticated** (`open: true`, no `secured`). It is a publ
 design.
 
 For a public or mainnet deployment, either add `secured: true` to require Basic Auth on the
-handshake, or set `open: false` to disable it. See [WebSocket limits](#websocket-limits) for its
+handshake, or set `open: false` to disable it. See [WebSocket limits](#web-socket-limits) for its
 resource controls.
 
 ## Credentials
@@ -125,15 +125,15 @@ firewall rule restricting the port to the proxy host.
 | `webSocketConnectionsPerIP` | `1024` | per-source-IP cap |
 | `webSocketMaxAddressesPerSubscribe` | `10000` | addresses accepted in one subscribe call |
 | `webSocketMaxAddressesPerClient` | `50000` | total addresses one connection may watch |
-| `webSocketMaxAddressesPerIP` | `100000` | total addresses all connections from one source IP may watch (an IPv6 source is its /56) |
+| `webSocketMaxAddressesPerIP` | `100000` | total addresses all connections from one source IP may watch (an IPv6 source is its /56). An address watched on two connections counts twice |
 | `webSocketMaxAddressesPerIPv6Prefix48` | `0` (400,000) | total addresses all IPv6 sources in one /48 may watch |
 | `webSocketMaxTotalAddresses` | `2000000` | node-wide cap on watched addresses |
-| `webSocketSubscribeRatePerSec` | `10` | subscribe and unsubscribe messages one connection may send per second |
-| `webSocketSubscribeBurst` | `20` | messages one connection may send at once before the rate applies |
+| `webSocketSubscribeRatePerSec` | `10` | `subscribe` and `unsubscribe` requests one connection may send per second |
+| `webSocketSubscribeBurst` | `20` | `subscribe` and `unsubscribe` requests one connection may send at once before the rate applies |
 
 For the two connection caps, `0` means unlimited. For the other settings, `0` means the default in the table.
 
-The address caps per IP and node-wide, and the subscribe rate limit, are new in v1.7.23. `webSocketMaxTotalAddresses` bounds the memory the subscriptions use: the node lowers any other address cap that is above it, and logs a warning. A subscribe over the per-IP or node-wide cap is refused with `address subscription budget reached`, and a connection that sends messages too fast gets `subscribe rate limit exceeded`.
+The address caps per IP and node-wide, and the subscribe rate limit, are new in v1.7.23. `webSocketMaxTotalAddresses` bounds the memory the subscriptions use: the node lowers any other address cap you set above it, and logs a warning. The per-IP and node-wide caps count each address once for every connection that watches it. A subscribe over the per-IP or node-wide cap is refused with `address subscription budget reached`, and a connection that sends `subscribe` or `unsubscribe` requests too fast gets `subscribe rate limit exceeded`. Other requests are not rate limited.
 
 <Note>
 **Behind a reverse proxy, every client shares the proxy's IP**, so `webSocketConnectionsPerIP` will
@@ -174,7 +174,7 @@ Two settings in `config.yaml` decide when this happens:
 
 A client that gets `system_busy` should wait and send the request again. If your own tools get it often from your own node, lower their concurrency before raising the limits: `querying.numConcurrentVMs` is `1` in the package, so contract queries run one at a time.
 
-These limits take effect from v1.7.23. In earlier versions the entries of `endpointsThrottlers` were not applied, so a client that kept sending queries that ran up to the gas or time limit could keep every other client's contract queries waiting. See the advisory [GHSA-9r6w-9q24-rcqc](https://github.com/klever-io/klever-go/security/advisories/GHSA-9r6w-9q24-rcqc). From the same version, contract queries and transaction simulations no longer delay the node's own block processing.
+These limits are new in v1.7.23. In earlier versions `/vm/*` had no cap per route and a query waited for the query VM with no time limit, so long-running queries from one client could keep every other client's contract queries waiting. See the advisory [GHSA-9r6w-9q24-rcqc](https://github.com/klever-io/klever-go/security/advisories/GHSA-9r6w-9q24-rcqc). The `endpointsThrottlers` entries for `/transaction/:hash` and `/transaction/send` were also not applied before v1.7.23. The caps per route come from the configuration package: a node upgraded to v1.7.23 without the new package has no cap on `/vm/*` and `/transaction/simulate`, only the bounded wait. From the same version, transaction simulations and contract queries no longer delay the node's own block processing.
 
 ## Checklist
 
@@ -184,7 +184,7 @@ These limits take effect from v1.7.23. In earlier versions the entries of `endpo
 - [ ] Real credentials configured; placeholders replaced
 - [ ] `/log` secured, or disabled
 - [ ] `/subscribe` secured or disabled if it should not be public
-- [ ] `webSocketConnectionsPerIP` adjusted if behind a proxy
+- [ ] `webSocketConnectionsPerIP` and `webSocketMaxAddressesPerIP` adjusted if behind a proxy
 - [ ] No browser running on validator hosts
 - [ ] Node software kept up to date
 - [ ] Secure key management practices followed
