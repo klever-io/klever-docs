@@ -171,11 +171,13 @@ function TransferForm() {
     e.preventDefault()
     const result = await transfer({
       receiver: recipient,
-      amount: String(parseKLV(amount)),
+      amount: parseKLV(amount),
     })
     console.log('Transaction hash:', result.hash)
-    const confirmed = await provider.waitForTransaction(result.hash)
-    console.log('Confirmed in block:', confirmed?.blockNum)
+    const receipt = await provider.waitForTransaction(result.hash)
+    if (!receipt) throw new Error('Transaction was not confirmed in time')
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
+    console.log('Confirmed in block:', receipt.blockNum)
     setRecipient('')
     setAmount('')
   }
@@ -357,6 +359,8 @@ await wallet.sendTransaction(
 // Decode the values a function returned (base64 strings or bytes)
 const result = decoder.decodeFunctionResults('balanceOf', returnData)
 ```
+
+In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core).
 
 `Contract` from `@klever/connect-contracts` does all of this from the ABI in one call: `await contract.transfer('klv1recipient...', 1000n)`.
 

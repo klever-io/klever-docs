@@ -108,11 +108,9 @@ builder
   })
   .sender(senderAddress)
   .nonce(42)
-  .bandwidthFee(1000000)
-  .kappFee(500000)
 
 // Build without network access
-const tx = builder.buildProto()
+const tx = builder.buildProto({ fees: { kAppFee: 500000, bandwidthFee: 1000000 } })
 
 // Sign offline
 const signedTx = await wallet.signTransaction(tx)
@@ -215,7 +213,7 @@ const tx = await new TransactionBuilder(provider)
   .build()
 ```
 
-`wallet.sendTransaction()` and `wallet.buildTransaction()` refuse an invoke without call data. The builder doesn't check it: without `.data()`, the invoke builds, then fails on chain with its fees spent. Passing `txData` to `wallet.sendTransaction()` needs `@klever/connect-wallet` 0.3.0 or later. To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
+`wallet.sendTransaction()` and `wallet.buildTransaction()` refuse an invoke without call data. The builder doesn't check it: without `.data()`, the invoke builds, then fails on chain with its fees spent. Passing `txData` to `wallet.sendTransaction()` needs `@klever/connect-wallet` 0.3.0 or later. In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core). To encode the arguments from the contract's ABI, use `Contract` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts).
 
 ## Multi-operation Transactions
 

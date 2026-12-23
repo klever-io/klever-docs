@@ -189,9 +189,9 @@ if (transferTx) {
 
 // Parse claim receipt
 const claimTx = await provider.getTransaction(claimTxHash)
-if (claimTx) {
-  const { rewards, totalClaimed, claimType } = parseReceipt.claim(claimTx)
-  console.log(`Claimed ${totalClaimed} across ${rewards.length} assets`)
+if (claimTx?.status === 'success') {
+  const { totalClaimed } = parseReceipt.claim(claimTx)
+  console.log(`Claimed ${totalClaimed}`)
 }
 
 // Parse delegate receipt
@@ -232,7 +232,7 @@ try {
   const tx = await provider.waitForTransaction(hash)
 
   if (!tx) throw new Error('Transaction timeout')
-  if (tx.status === 'failed') throw new TransactionError('Failed on-chain', { hash })
+  if (tx.status !== 'success') throw new TransactionError('Failed on-chain', { hash })
 
   console.log('Transaction successful:', hash)
 } catch (error) {

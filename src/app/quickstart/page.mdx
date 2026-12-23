@@ -50,7 +50,7 @@ function App() {
   const { sendKLV, isLoading } = useTransaction()
 
   const handleSend = async () => {
-    const result = await sendKLV('klv1receiver...', String(parseKLV('10')))
+    const result = await sendKLV('klv1receiver...', parseKLV('10'))
     console.log('Transaction hash:', result.hash)
   }
 

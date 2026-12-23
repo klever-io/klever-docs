@@ -217,7 +217,7 @@ function TransactionDemo() {
 }
 ```
 
-`sendTransaction(contract, txData?, options?)` passes `txData` (base64 entries, such as a smart contract call) and `options` (`nonce`, `kdaFee`, `permissionId`) on to the wallet, and works the same in every wallet and mode. It needs `@klever/connect-react` 0.2.0 or later. See [Smart Contract Calls](/javascript-sdk/connect-packages/connect-wallet#smart-contract-calls) for the call data format.
+`sendTransaction(contract, txData?, options?)` passes `txData` (base64 entries, such as a smart contract call) and `options` (`nonce`, `kdaFee`, `permissionId`) on to the wallet, and works the same in every SDK wallet and mode. It needs `@klever/connect-react` 0.2.0 or later. In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core). See [Smart Contract Calls](/javascript-sdk/connect-packages/connect-wallet#smart-contract-calls) for the call data format.
 
 ### `useTransfer()`
 
@@ -269,7 +269,7 @@ Complete staking workflow hook with freeze, unfreeze, delegate, claim, and withd
 ```tsx
 import { useKlever, useStaking } from '@klever/connect-react'
 import { parseReceipt } from '@klever/connect-provider'
-import { KLV_ASSET_ID } from '@klever/connect-core'
+import { parseKLV, KLV_ASSET_ID } from '@klever/connect-core'
 import { useState } from 'react'
 
 function StakingComponent() {
@@ -278,11 +278,12 @@ function StakingComponent() {
   const { freeze, unfreeze, delegate, claim, withdraw, isLoading, error } = useStaking()
 
   const handleFreeze = async () => {
-    const result = await freeze(100000, KLV_ASSET_ID)
+    const result = await freeze(parseKLV('100000'), KLV_ASSET_ID)
     console.log('Transaction submitted:', result.hash)
 
     const receipt = await provider.waitForTransaction(result.hash)
     if (!receipt) throw new Error('Transaction was not confirmed in time')
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
     const { bucketId, amount, kda } = parseReceipt.freeze(receipt)
     console.log(`Created bucket ${bucketId} with ${amount} ${kda}`)
     setBucketId(bucketId)
@@ -321,6 +322,7 @@ function FreezeComponent() {
     const result = await freeze({ amount: parseKLV('1000'), kda: KLV_ASSET_ID })
     const receipt = await provider.waitForTransaction(result.hash)
     if (!receipt) throw new Error('Transaction was not confirmed in time')
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
     const { bucketId } = parseReceipt.freeze(receipt)
     setBucketId(bucketId)
   }
@@ -356,8 +358,9 @@ function UnfreezeComponent({ bucketId }: { bucketId: string }) {
     const result = await unfreeze({ kda: KLV_ASSET_ID, bucketId })
     const receipt = await provider.waitForTransaction(result.hash)
     if (!receipt) throw new Error('Transaction was not confirmed in time')
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
     const { availableAt } = parseReceipt.unfreeze(receipt)
-    if (availableAt) console.log('Available at:', new Date(availableAt).toLocaleString())
+    if (availableAt) console.log('Available at epoch:', availableAt)
   }
 
   return (
@@ -372,7 +375,7 @@ function UnfreezeComponent({ bucketId }: { bucketId: string }) {
 }
 ```
 
-For KLV, `bucketId` is required. For KDA, `bucketId` is optional.
+For KLV, `bucketId` is required. For KDA, `bucketId` is optional. `availableAt` is an epoch number, not a timestamp.
 
 ### `useClaim()`
 
@@ -399,8 +402,9 @@ function ClaimRewards() {
     const result = await claim({ claimType: 0, id: 'KLV' })
     const receipt = await provider.waitForTransaction(result.hash)
     if (!receipt) throw new Error('Transaction was not confirmed in time')
-    const { rewards, totalClaimed } = parseReceipt.claim(receipt)
-    console.log(`Claimed ${totalClaimed} in ${rewards.length} assets`)
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
+    const { totalClaimed } = parseReceipt.claim(receipt)
+    console.log(`Claimed ${totalClaimed}`)
   }
 
   return (
@@ -509,22 +513,25 @@ function TransactionTracker() {
 
 ## Parsing Transaction Receipts
 
-All transaction methods resolve once the transaction is broadcast, with its `hash`. Wait for the confirmation with `provider.waitForTransaction()`, with `provider` from `useKlever()`: it resolves `null` when it times out, so check for that before parsing. Then use the `parseReceipt` utility from `@klever/connect-provider` for type-safe parsing:
+All transaction methods resolve once the transaction is broadcast, with its `hash`. Wait for the confirmation with `provider.waitForTransaction()`, with `provider` from `useKlever()`: it resolves `null` when it times out, and it also resolves when the transaction failed on chain, so check for `null` and for a `status` other than `'success'` before parsing. Then use the `parseReceipt` utility from `@klever/connect-provider` for type-safe parsing:
 
 ```tsx
+import { parseKLV } from '@klever/connect-core'
 import { parseReceipt } from '@klever/connect-provider'
 
 // Parse freeze receipt to get bucketId
-const result  = await freeze(100000, 'KLV')
+const result  = await freeze(parseKLV('100000'), 'KLV')
 const receipt = await provider.waitForTransaction(result.hash)
 if (!receipt) throw new Error('Transaction was not confirmed in time')
+if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
 const { bucketId, amount, kda } = parseReceipt.freeze(receipt)
 
-// Parse claim receipt to get rewards
+// Parse claim receipt to get the total claimed
 const claimResult  = await claim(0)
 const claimReceipt = await provider.waitForTransaction(claimResult.hash)
 if (!claimReceipt) throw new Error('Transaction was not confirmed in time')
-const { rewards, totalClaimed } = parseReceipt.claim(claimReceipt)
+if (claimReceipt.status !== 'success') throw new Error(`Transaction failed: ${claimReceipt.resultCode}`)
+const { totalClaimed } = parseReceipt.claim(claimReceipt)
 ```
 
 Available parsers (returns primary/first operation in simple fields plus optional arrays for multi-operation transactions):
@@ -605,7 +612,9 @@ function TokenTransfer() {
     e.preventDefault()
     reset()
     const result = await transfer({ receiver: recipient, amount: parseKLV(amount) })
-    await provider.waitForTransaction(result.hash)
+    const receipt = await provider.waitForTransaction(result.hash)
+    if (!receipt) throw new Error('Transaction was not confirmed in time')
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
     setRecipient('')
     setAmount('')
   }
@@ -626,7 +635,7 @@ function TokenTransfer() {
       </form>
 
       {error && <p>Error: {error.message}</p>}
-      {data && <p>Success! Hash: {data.hash}</p>}
+      {data && <p>Sent! Hash: {data.hash}</p>}
     </div>
   )
 }
@@ -652,6 +661,7 @@ function StakingDashboard() {
     const result  = await freeze(parseKLV(stakeAmount), KLV_ASSET_ID)
     const receipt = await provider.waitForTransaction(result.hash)
     if (!receipt) throw new Error('Transaction was not confirmed in time')
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
     const { bucketId: newBucketId } = parseReceipt.freeze(receipt)
     setBucketId(newBucketId)
   }
@@ -660,8 +670,9 @@ function StakingDashboard() {
     const result  = await claim(0)
     const receipt = await provider.waitForTransaction(result.hash)
     if (!receipt) throw new Error('Transaction was not confirmed in time')
-    const { totalClaimed, rewards } = parseReceipt.claim(receipt)
-    alert(`Claimed ${totalClaimed} in ${rewards.length} assets!`)
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
+    const { totalClaimed } = parseReceipt.claim(receipt)
+    alert(`Claimed ${totalClaimed}!`)
   }
 
   if (!isConnected) return <div>Please connect your wallet to access staking features</div>
