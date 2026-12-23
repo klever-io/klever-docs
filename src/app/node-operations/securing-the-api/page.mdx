@@ -125,13 +125,20 @@ firewall rule restricting the port to the proxy host.
 | `webSocketConnectionsPerIP` | `1024` | per-source-IP cap |
 | `webSocketMaxAddressesPerSubscribe` | `10000` | addresses accepted in one subscribe call |
 | `webSocketMaxAddressesPerClient` | `50000` | total addresses one connection may watch |
+| `webSocketMaxAddressesPerIP` | `100000` | total addresses all connections from one source IP may watch (an IPv6 source is its /56) |
+| `webSocketMaxAddressesPerIPv6Prefix48` | `0` (400,000) | total addresses all IPv6 sources in one /48 may watch |
+| `webSocketMaxTotalAddresses` | `2000000` | node-wide cap on watched addresses |
+| `webSocketSubscribeRatePerSec` | `10` | subscribe and unsubscribe messages one connection may send per second |
+| `webSocketSubscribeBurst` | `20` | messages one connection may send at once before the rate applies |
 
-Setting any of these to `0` means unlimited.
+For the two connection caps, `0` means unlimited. For the other settings, `0` means the default in the table.
+
+The address caps per IP and node-wide, and the subscribe rate limit, are new in v1.7.23. `webSocketMaxTotalAddresses` bounds the memory the subscriptions use: the node lowers any other address cap that is above it, and logs a warning. A subscribe over the per-IP or node-wide cap is refused with `address subscription budget reached`, and a connection that sends messages too fast gets `subscribe rate limit exceeded`.
 
 <Note>
 **Behind a reverse proxy, every client shares the proxy's IP**, so `webSocketConnectionsPerIP` will
 throttle all of them together. Raise it — or set it to `0` and enforce per-client limits at the proxy
-instead.
+instead. The same applies to `webSocketMaxAddressesPerIP`: raise it, up to `webSocketMaxTotalAddresses`.
 </Note>
 
 The general HTTP throttlers (`simultaneousRequests`, `sameSourceRequests`) release their slot at the
@@ -164,6 +171,8 @@ Two settings in `config.yaml` decide when this happens:
 - `virtualMachine.querying.maxQueryWaitInMilliseconds` is how long a `/vm/*` query waits for a busy query VM before it is refused. A query refused this way has the same code, and its `error` text ends with `VM query service is busy, try again later`. The package sets `1000`; `0` means 1 second. It also bounds the wait for the transaction simulator, which runs smart contract transactions for `/transaction/send`, `/transaction/simulate` and `/transaction/estimate-fee`; a request refused there answers `transaction simulator is busy, try again later`.
 
 A client that gets `system_busy` should wait and send the request again. If your own tools get it often from your own node, lower their concurrency before raising the limits: `querying.numConcurrentVMs` is `1` in the package, so contract queries run one at a time.
+
+These limits take effect from v1.7.23. In earlier versions the entries of `endpointsThrottlers` were not applied, so a client that kept sending queries that ran up to the gas or time limit could keep every other client's contract queries waiting. See the advisory [GHSA-9r6w-9q24-rcqc](https://github.com/klever-io/klever-go/security/advisories/GHSA-9r6w-9q24-rcqc). From the same version, contract queries and transaction simulations no longer delay the node's own block processing.
 
 ## Checklist
 
