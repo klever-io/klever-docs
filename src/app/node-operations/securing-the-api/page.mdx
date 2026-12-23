@@ -138,7 +138,9 @@ The address caps per IP and node-wide, and the subscribe rate limit, are new in 
 <Note>
 **Behind a reverse proxy, every client shares the proxy's IP**, so `webSocketConnectionsPerIP` will
 throttle all of them together. Raise it — or set it to `0` and enforce per-client limits at the proxy
-instead. The same applies to `webSocketMaxAddressesPerIP`: raise it, up to `webSocketMaxTotalAddresses`.
+instead. All of them also share one `webSocketMaxAddressesPerIP` budget, which applies from v1.7.23 even with
+an older `config.yaml`. That cap can't be turned off with `0`, which means the default of 100,000: raise it,
+up to `webSocketMaxTotalAddresses`.
 </Note>
 
 The general HTTP throttlers (`simultaneousRequests`, `sameSourceRequests`) release their slot at the
