@@ -637,6 +637,17 @@ docker rm klever-node
 
 When the release notes say the config package changed, download the new package as in "Network genesis config" under [How To Run A Node](/node-operations#how-to-run-a-node) before you recreate the container. A new image with an old config package can leave security settings behind, such as authentication on `/log`. Re-apply your own changes to `api.yaml` (credentials) and `config.yaml` (for example `redundancyLevel`) after extracting it.
 
+### Security fixes in v1.7.23
+
+v1.7.23 fixes these published security advisories. Every earlier version is affected: upgrade to v1.7.23 or later.
+
+| Advisory | Severity | What changed |
+| -------- | -------- | ------------ |
+| [GHSA-p762-f3w5-2mj5](https://github.com/klever-io/klever-go/security/advisories/GHSA-p762-f3w5-2mj5) | Medium | A transaction the node requested from a peer must pass the signature and permission checks before it enters the transaction pool. |
+| [GHSA-3c6v-2h29-hvrj](https://github.com/klever-io/klever-go/security/advisories/GHSA-3c6v-2h29-hvrj) | Medium | Every market sell order gets its own ID. This rule applies from the FixAuditChangesV7 epoch (6424 on mainnet). See [Sell](/contract-details#sell). |
+| [GHSA-9r6w-9q24-rcqc](https://github.com/klever-io/klever-go/security/advisories/GHSA-9r6w-9q24-rcqc) | Low | `/vm/*` queries are limited: a cap per route and a bounded wait for the query VM. See [Busy responses (429)](/node-operations/securing-the-api#busy-responses-429). |
+| [GHSA-pjph-9h59-6479](https://github.com/klever-io/klever-go/security/advisories/GHSA-pjph-9h59-6479) | Low | A backup node only counts authenticated consensus messages as activity of the main node. See [How To Set Up A Fallback Node](#how-to-set-up-a-fallback-node). |
+
 ## How to Set Up Your Own Indexer
 
 A Indexer is a specialized node that connects to Elasticsearch to store and organize blockchain data in a searchable format. This allows for efficient querying and retrieval of blockchain information such as transactions, blocks, accounts, and other network data. Additionally, once you have an indexer running, you can enable WebSocket subscriptions for real-time blockchain data monitoring.
@@ -846,6 +857,8 @@ preferences:
 - **Main Node Active**: The main node (level 0) operates normally while backup nodes remain inactive
 - **Main Node Inactive**: If the main node fails to participate in consensus for 5 consecutive slots, the first backup node (level 1) automatically becomes active
 - **Cascading Failover**: If the first backup also fails, the second backup (level 2) takes over, and so on
+
+From v1.7.23, a backup node counts the main node as active only when it receives a consensus message that is authenticated: signed with the validator's key, for this chain and for a recent slot. Before, the message was not authenticated before it reset the backup's count of inactive slots, which could keep the backup from taking over. See the advisory [GHSA-pjph-9h59-6479](https://github.com/klever-io/klever-go/security/advisories/GHSA-pjph-9h59-6479). The check runs on the backup, so upgrade every backup node to v1.7.23 or later.
 
 ### Running Your Fallback Node
 
