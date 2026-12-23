@@ -11,12 +11,15 @@ on:
       # Links that are not in the pages' text: the sidebar
       # (src/consts/navigation.ts) and components (src/components/*.tsx),
       # whose dead links show on every page, and the MDX plugins that render
-      # the pages (src/mdx/*.mjs, wired in next.config.mjs). The redirect
-      # sources in next.config.mjs are not checked: no page links to them.
+      # the pages (src/mdx/*.mjs, wired in next.config.mjs), plus
+      # mdx-components.tsx, which maps components into the MDX pages. The
+      # redirect sources in next.config.mjs are not checked: no page links
+      # to them.
       - 'src/**/*.ts'
       - 'src/**/*.tsx'
       - 'src/**/*.mjs'
       - 'next.config.mjs'
+      - 'mdx-components.tsx'
       # Images and other files the pages link to.
       - 'public/**'
       # A change to the check itself runs it too.
