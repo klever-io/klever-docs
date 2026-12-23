@@ -179,6 +179,14 @@ docker run -it --rm \
     kda deposit AMOUNT --depositType=1 --kdaID=YOUR_KDA_ID --currencyID=KLV
 ```
 
+**When the asset changes owner**
+
+From the FixAuditChangesV7 epoch (6424 on mainnet), the pool follows the asset when its owner changes with the `ChangeOwner` trigger. If the pool's admin address was the previous owner, the new owner becomes the admin, and the previous owner can no longer withdraw from the pool or update it. An admin address that was set to another account stays. See [KDAPool](/contract-details#asset-trigger-kdapool).
+
+**When a transaction that pays its fee in a KDA fails**
+
+From the FixAuditChangesV7 epoch (6424 on mainnet), only the bandwidth fee is charged in the KDA. The swap for the KApp fee is undone: the sender keeps that amount of the KDA and the pool keeps that KLV. Before, the whole fee was swapped even when the transaction failed.
+
 ## Network
 
 A network is a group of interconnected devices that exchange information. These devices can be connected locally by a cable or wirelessly through the internet. In Klever blockchain, we use a distributed  type of network called peer-to-peer.

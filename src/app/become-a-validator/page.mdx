@@ -149,3 +149,10 @@ Here's the structure: [OWNER_ADDRESS], where:
 `--commission` is the commission of the validator.
 `--maxDelegation` is the max amount of delegation the validator can receive.
 `--uris` is a key=value list of URIS.
+
+### What happens when you change the BLS key
+
+- The previous key is revoked in the same transaction, and can't be registered again.
+- If the validator is elected when the key changes, the new key starts jailed. Send an [Unjail](/contract-details#unjail) transaction to put the validator back on the waiting list.
+- If the validator is not elected, the new key takes the place of the previous one on the same list, and no Unjail is needed.
+- From the FixAuditChangesV7 epoch (6424 on mainnet), the fees and rewards the validator earns in the rest of that epoch are paid at the end of the epoch, as usual. Before, what an elected validator earned after the key change was not paid.
