@@ -46,10 +46,10 @@ function SendButton() {
     if (!isConnected) {
       await connect() // Opens Klever Extension
     } else {
-      const result = await sendKLV('klv1receiver...', String(parseKLV('10')))
+      const result = await sendKLV('klv1receiver...', parseKLV('10'))
       console.log('Transaction hash:', result.hash)
       const confirmed = await provider.waitForTransaction(result.hash)
-      console.log('Confirmed in block:', confirmed?.blockNum)
+      console.log('Status:', confirmed?.status, 'in block', confirmed?.blockNum)
     }
   }
 
@@ -67,6 +67,8 @@ function SendButton() {
   )
 }
 ```
+
+`parseKLV()` returns a bigint, which extension mode accepts only from `@klever/connect-wallet` 0.3.0. With an earlier version, pass `Number(parseKLV('10'))`.
 
 ## Changing Network
 
@@ -169,11 +171,13 @@ function TransferForm() {
     e.preventDefault()
     const result = await transfer({
       receiver: recipient,
-      amount: String(parseKLV(amount)),
+      amount: parseKLV(amount),
     })
     console.log('Transaction hash:', result.hash)
-    const confirmed = await provider.waitForTransaction(result.hash)
-    console.log('Confirmed in block:', confirmed?.blockNum)
+    const receipt = await provider.waitForTransaction(result.hash)
+    if (!receipt) throw new Error('Transaction was not confirmed in time')
+    if (receipt.status !== 'success') throw new Error(`Transaction failed: ${receipt.resultCode}`)
+    console.log('Confirmed in block:', receipt.blockNum)
     setRecipient('')
     setAmount('')
   }
@@ -196,7 +200,7 @@ function TransferForm() {
         {isLoading ? 'Sending...' : 'Send KLV'}
       </button>
       {error && <p style={{ color: 'red' }}>{error.message}</p>}
-      {data && <p>Success! Hash: {data.hash}</p>}
+      {data && <p>Sent! Hash: {data.hash}</p>}
     </form>
   )
 }
@@ -230,7 +234,7 @@ sendButton.onclick = async () => {
   })
   console.log('Hash:', result.hash)
   const confirmed = await provider.waitForTransaction(result.hash)
-  console.log('Confirmed in block:', confirmed?.blockNum)
+  console.log('Status:', confirmed?.status, 'in block', confirmed?.blockNum)
 }
 ```
 
@@ -332,6 +336,8 @@ Use `@klever/connect-contracts` for ABI-aware encoding and decoding when interac
 
 ```typescript
 import { ABIEncoder, ABIDecoder, Interface } from '@klever/connect-contracts'
+import { TXType } from '@klever/connect-core'
+import { base64Encode } from '@klever/connect-encoding'
 
 const encoder = new ABIEncoder(contractAbi)
 const decoder = new ABIDecoder(contractAbi)
@@ -344,8 +350,18 @@ const args = encoder.encodeFunctionArgs('transfer', ['klv1recipient...', 1000n])
 const callData = iface.encodeFunctionCall('transfer', args)
 // Returns: "transfer@<hex-address>@<hex-amount>" (lowercase hex, no 0x)
 
+// Send it: the call data goes in txData, base64-encoded
+await wallet.sendTransaction(
+  { contractType: TXType.SmartContract, scType: 0, address: 'klv1contract...' },
+  [base64Encode(new TextEncoder().encode(callData))],
+)
+
 // Decode the values a function returned (base64 strings or bytes)
 const result = decoder.decodeFunctionResults('balanceOf', returnData)
 ```
+
+In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core).
+
+`Contract` from `@klever/connect-contracts` does all of this from the ABI in one call: `await contract.transfer('klv1recipient...', 1000n)`.
 
 See [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts) for full documentation.

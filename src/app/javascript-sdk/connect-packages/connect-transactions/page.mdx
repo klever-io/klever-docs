@@ -56,16 +56,18 @@ const tx = TransactionBuilder.create()
     amount: '1000000',
   })
   .buildProto({
-    chainId: '100', // Mainnet
+    chainId: '108', // Mainnet
     fees: {
-      kAppFee: 500000,
-      bandwidthFee: 100000,
+      kAppFee: 1000000,
+      bandwidthFee: 2000000,
     },
   })
 
 await tx.sign(privateKey)
 // Later: provider.sendRawTransaction(tx.toHex())
 ```
+
+These fees are what a one-contract KLV transfer costs on mainnet, and the node refuses a transaction whose fees are below its cost. `kAppFee` depends on the contract type, and transaction data raises `bandwidthFee`: see [the network parameters](/smart-contracts/reference/gas).
 
 ## Building Modes
 
@@ -103,10 +105,10 @@ const tx = TransactionBuilder.create()
   .nonce(account.nonce)
   .transfer({ receiver: 'klv1...', amount: '1000000' })
   .buildProto({
-    chainId: '100',
+    chainId: '108',
     fees: {
-      kAppFee: 500000,
-      bandwidthFee: 100000,
+      kAppFee: 1000000,
+      bandwidthFee: 2000000,
     },
   })
 
@@ -367,24 +369,26 @@ const tx = await TransactionBuilder.create(provider)
 ### Smart Contracts (Type 63)
 
 ```typescript
-// Deploy contract
-const tx = await TransactionBuilder.create(provider)
-  .sender('klv1...')
-  .smartContract({ address: 'klv1000...', scType: 0 })
-  .data(['contractCode', 'initArgs'])
-  .build()
-
-// Invoke function
+// Invoke a function: scType 0, with the contract's address
 const tx = await TransactionBuilder.create(provider)
   .sender('klv1...')
   .smartContract({
     address: 'klv1contract...',
-    scType: 1,
-    callValue: { KLV: '1000000' },
+    scType: 0,
+    callValue: { KLV: '1000000' }, // optional: asset ID → amount sent with the call
   })
-  .data(['transfer', 'klv1recipient...', '500000'])
+  .data(['transfer@<hexReceiver>@<hexAmount>'])
+  .build()
+
+// Deploy a contract: scType 1, with no address
+const tx = await TransactionBuilder.create(provider)
+  .sender('klv1...')
+  .smartContract({ scType: 1 })
+  .data([`${wasmHex}@0500@0506`]) // code, VM type, metadata, then each constructor argument hex-encoded
   .build()
 ```
+
+The call data is one entry: the function name, then each argument hex-encoded, joined with `@`. In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core). A smart contract must be the only contract in its transaction: the node refuses it next to other contracts, and so does the builder from `@klever/connect-transactions` 0.3.0. `Contract` and `ContractFactory` from [@klever/connect-contracts](/javascript-sdk/connect-packages/connect-contracts) build the call data from the contract's ABI.
 
 ## API Reference
 
@@ -400,9 +404,9 @@ const tx = await TransactionBuilder.create(provider)
 - `.sender(address)` — Set transaction sender (required)
 - `.nonce(nonce)` — Set nonce manually (for offline building)
 - `.setChainId(chainId)` — Override chain ID
-- `.kdaFee(fee)` — Pay fees in custom KDA
+- `.kdaFee({ kda, amount? })` — Pay fees in a KDA. `build()` needs only the asset ID; `buildProto()` also needs the amount
 - `.permissionId(id)` — Set permission ID for multi-sig
-- `.data(data)` — Set transaction data (for smart contracts)
+- `.data(entries)` — Set transaction data, such as a smart contract call. A string entry is sent as its UTF-8 bytes; a `Uint8Array` entry (from 0.3.0) is sent as it is
 
 **Contract Methods:**
 
@@ -452,7 +456,7 @@ const tx = await TransactionBuilder.create(provider)
 ### Multi-Operation Transactions
 
 ```typescript
-// Atomic: Transfer + Freeze + Delegate
+// Atomic: Transfer + Freeze + Delegate (a smart contract call can't join them)
 const tx = await TransactionBuilder.create(provider)
   .sender('klv1...')
   .transfer({ receiver: 'klv1friend...', amount: '1000000' })
@@ -473,12 +477,15 @@ const tx = await builder.build()
 ### Custom KDA Fee
 
 ```typescript
+// build(): the node computes the amount from the asset's fee pool
 const tx = await TransactionBuilder.create(provider)
   .sender('klv1...')
-  .kdaFee({ kda: 'MYTOKEN-ABCD', amount: '1000000' })
+  .kdaFee({ kda: 'MYTOKEN-ABCD' })
   .transfer({ receiver: 'klv1...', amount: '1000000' })
   .build()
 ```
+
+Offline, `buildProto()` also needs the KDA amount, `kdaFee({ kda: 'MYTOKEN-ABCD', amount: '1000000' })`, next to the KLV `fees`. KLV itself, in any case, isn't a KDA fee: leave `kdaFee` out to pay in KLV.
 
 ### Offline Transaction Signing (Air-Gapped)
 
@@ -493,8 +500,8 @@ const tx = TransactionBuilder.create()
   .nonce(123)
   .transfer({ receiver: 'klv1...', amount: '1000000' })
   .buildProto({
-    chainId: '100',
-    fees: { kAppFee: 500000, bandwidthFee: 100000 },
+    chainId: '108',
+    fees: { kAppFee: 1000000, bandwidthFee: 2000000 },
   })
 
 await tx.sign(privateKey)
@@ -517,8 +524,8 @@ for (let i = 0; i < 10; i++) {
     .nonce(currentNonce++)
     .transfer({ receiver: recipients[i], amount: '1000000' })
     .buildProto({
-      chainId: '100',
-      fees: { kAppFee: 500000, bandwidthFee: 100000 },
+      chainId: '108',
+      fees: { kAppFee: 1000000, bandwidthFee: 2000000 },
     })
 
   await tx.sign(privateKey)
@@ -537,8 +544,8 @@ const tx = TransactionBuilder.create()
   .nonce(account.nonce)
   .transfer({ receiver: 'klv1...', amount: '1000000' })
   .buildProto({
-    chainId: '100',
-    fees: { kAppFee: 500000, bandwidthFee: 100000 },
+    chainId: '108',
+    fees: { kAppFee: 1000000, bandwidthFee: 2000000 },
   })
 
 // Get transaction hash bytes for hardware wallet

@@ -50,7 +50,7 @@ function App() {
   const { sendKLV, isLoading } = useTransaction()
 
   const handleSend = async () => {
-    const result = await sendKLV('klv1receiver...', String(parseKLV('10')))
+    const result = await sendKLV('klv1receiver...', parseKLV('10'))
     console.log('Transaction hash:', result.hash)
   }
 
@@ -59,6 +59,8 @@ function App() {
     : <button onClick={connect}>Connect Wallet</button>
 }
 ```
+
+`parseKLV()` returns a bigint, which the Klever Extension accepts only from `@klever/connect-wallet` 0.3.0. With an earlier version, pass `Number(parseKLV('10'))`.
 
 → **[Web App guide](/javascript-sdk/web-app)**
 

@@ -124,7 +124,7 @@ const txHash = await provider.sendRawTransaction(signedTx)
 // Simple wait
 const tx = await provider.waitForTransaction(txHash)
 if (tx) {
-  console.log(`Confirmed in block ${tx.blockNum}`)
+  console.log(`Status: ${tx.status}, in block ${tx.blockNum}`)
 }
 
 // Wait with progress updates
@@ -139,9 +139,6 @@ const confirmedTx = await provider.waitForTransaction(
       case 'confirming':
         console.log(`Confirming... ${data.confirmations}/${data.required}`)
         break
-      case 'failed':
-        console.error('Transaction failed!')
-        break
       case 'timeout':
         console.warn('Transaction timeout')
         break
@@ -151,6 +148,8 @@ const confirmedTx = await provider.waitForTransaction(
 
 if (confirmedTx?.status === 'success') {
   console.log('Transaction successful!')
+} else if (confirmedTx) {
+  console.error('Transaction failed:', confirmedTx.resultCode)
 }
 ```
 
@@ -189,9 +188,9 @@ if (transferTx) {
 
 // Parse claim receipt
 const claimTx = await provider.getTransaction(claimTxHash)
-if (claimTx) {
-  const { rewards, totalClaimed, claimType } = parseReceipt.claim(claimTx)
-  console.log(`Claimed ${totalClaimed} across ${rewards.length} assets`)
+if (claimTx?.status === 'success') {
+  const { totalClaimed } = parseReceipt.claim(claimTx)
+  console.log(`Claimed ${totalClaimed}`)
 }
 
 // Parse delegate receipt
@@ -232,7 +231,7 @@ try {
   const tx = await provider.waitForTransaction(hash)
 
   if (!tx) throw new Error('Transaction timeout')
-  if (tx.status === 'failed') throw new TransactionError('Failed on-chain', { hash })
+  if (tx.status !== 'success') throw new TransactionError('Failed on-chain', { hash })
 
   console.log('Transaction successful:', hash)
 } catch (error) {
