@@ -75,7 +75,7 @@ Create and handle transactions with multiple signatures accounts:
 
 ### WebSocket
 
-Receive blocks, transactions and account changes in real time over WebSocket:
+Receive blocks, transactions, account changes and smart contract event logs in real time over WebSocket:
 [Websocket Reference](#websocket-reference)
 
 ## Checking the status of the transaction
@@ -292,7 +292,7 @@ Errors are returned as `{"error": "<reason>"}` unless the table says the body is
 
 ## Websocket Reference
 
-A Klever node pushes blocks, transactions and account changes over a WebSocket at `/subscribe`. On the same connection you can also query a block or a transaction and change your subscriptions without reconnecting.
+A Klever node pushes blocks, transactions, account changes and smart contract event logs over a WebSocket at `/subscribe`. On the same connection you can also query a block or a transaction and change your subscriptions without reconnecting.
 
 ### Endpoints
 
@@ -323,7 +323,7 @@ The subscription message:
 | Field | Description |
 | ----- | ----------- |
 | `subscribed_types` | The event types to receive. Must contain at least one type from the table below. |
-| `addresses` | The `klv1...` addresses to watch. Used by `accounts` and `user_transactions`; send `[]` when you subscribe only to `blocks` or `transactions`. |
+| `addresses` | The `klv1...` addresses to watch. Used by `accounts`, `user_transactions` and `logs`; send `[]` when you subscribe only to `blocks` or `transactions`. |
 
 ### Subscription types
 
@@ -333,8 +333,9 @@ The subscription message:
 | `transactions` | No | Every transaction on the network, grouped by block. |
 | `accounts` | Yes | The new state of a watched account each time it changes. |
 | `user_transactions` | Yes | Each transaction a watched address sends or receives. |
+| `logs` | Yes | Each smart contract log entry a watched address takes part in. |
 
-You can combine any of the four types in one connection. `accounts` and `user_transactions` deliver nothing until you give them at least one address, in the same message that names the type. Types and addresses pair up only inside one message: the `subscribe` request below explains what that means when you add subscriptions later.
+You can combine any of the five types in one connection. `accounts`, `user_transactions` and `logs` deliver nothing until you give them at least one address, in the same message that names the type. Types and addresses pair up only inside one message: the `subscribe` request below explains what that means when you add subscriptions later.
 
 ### Events
 
@@ -352,11 +353,11 @@ Every event the node pushes has the same envelope:
 | Field | Description |
 | ----- | ----------- |
 | `type` | The subscription type that produced the event. |
-| `address` | The watched address, for `accounts` and `user_transactions`. Empty for `blocks` and `transactions`. |
-| `hash` | Empty in events sent to clients. Read the block or transaction hash from `data.hash`. |
+| `address` | The watched address, for `accounts`, `user_transactions` and `logs`. Empty for `blocks` and `transactions`. |
+| `hash` | For `logs`, the hash of the transaction that produced the log. Empty for the other types: read the block or transaction hash from `data.hash`. |
 | `data` | The payload. Its shape depends on `type`, as shown below. |
 
-The samples below are shortened: long hex strings are cut and some fields are left out. Timestamps in events are in milliseconds.
+The samples below are shortened: long hex strings are cut and some fields are left out. Timestamps in events are in milliseconds, except in `logs`, where they are in seconds.
 
 #### `blocks`
 
@@ -474,6 +475,59 @@ The same transaction can also arrive more than once for the same address. The no
 }
 ```
 
+#### `logs`
+
+<Note>
+  `logs` needs a node release newer than `v1.7.23`. A node on `v1.7.23` or older, including the public endpoints until they are upgraded, rejects it with `invalid subscription type: logs`.
+</Note>
+
+`data` is one log entry: the events one transaction's contract execution wrote, in the shape the Elasticsearch `logs` index uses. Addresses are `klv1...`; `topics` and `data` are hex.
+
+```json
+{
+  "type": "logs",
+  "address": "klv1qqqqqqqqqqqqqpgq5ejc7nt4396vnwl4tvvagrjmxzaglx3epuzs5nvk4p",
+  "hash": "914a6febfe3fb4a2fe28f3b2a491d320a6da3323163d138723c31e67d07008d8",
+  "data": {
+    "address": "klv1qqqqqqqqqqqqqpgq5ejc7nt4396vnwl4tvvagrjmxzaglx3epuzs5nvk4p",
+    "caller": "klv104p4avjw44w909xhuctwq66jf8mykp8agyv4t39zchf3xvjr5e2slkxss2",
+    "contractId": 0,
+    "timestamp": 1795463468,
+    "status": "success",
+    "resultCode": "Ok",
+    "events": [
+      {
+        "address": "klv1qqqqqqqqqqqqqpgq5ejc7nt4396vnwl4tvvagrjmxzaglx3epuzs5nvk4p",
+        "identifier": "transfer",
+        "topics": ["746f706963"],
+        "data": ["646174"],
+        "order": 0
+      }
+    ]
+  }
+}
+```
+
+| Field | Description |
+| ----- | ----------- |
+| `address` | The contract that was called. For a deployment, the deployer. |
+| `caller` | The sender of the transaction that produced the log. |
+| `contractId` | The index of the producing contract within the transaction's contract list. Almost always `0`; it does not identify a contract. |
+| `timestamp` | The block time, in **seconds**, unlike the other event types. |
+| `status`, `resultCode` | The status and result code of the producing transaction. A failed transaction can still write logs on its error path, so check `status` before you act on an event. |
+| `events[].address` | The address that wrote the event: usually a contract, but a wallet for some events the node itself writes. |
+| `events[].identifier` | The event name. |
+| `events[].order` | The event's position within this log entry's `events`. |
+| `events[].isSystemLog` | `true` for an event the node wrote, such as an internal VM error, rather than contract code. Omitted otherwise. |
+
+`caller`, `status` and `resultCode` are omitted when the node cannot match the log to a transaction of the block.
+
+A log entry reaches you when a watched address is the entry's `address` or the `address` of any of its events. So watching a contract also delivers logs from calls that reach it from another contract, if an event carries its address: one it writes itself, or an event the node writes for a transfer it makes (`KleverTransfer`, or `transferValueOnly` for KLV attached to a call). Watching a wallet delivers the entries where an event the node writes carries its address, such as its deployments and its calls that fail in the VM. A call that fails before it reaches the VM, for example because the attached payment fails, or that times out writes no log. Watching a wallet does not deliver its transfers: use `user_transactions` for those, and to follow every call a wallet makes. Transfers a contract makes to the wallet can also be followed by watching that contract: its `KleverTransfer` events carry the recipient in `topics`.
+
+Each connection receives an entry once, even when it watches several of the entry's addresses. The envelope's `address` is the first watched address that matched, checking the entry's `address` first and then its events' addresses in order, so it is not always `data.address`.
+
+Filtering is by address only: you receive every event of a matching entry, whatever its identifier or topics.
+
 ### Requests
 
 After the subscription message you can send requests at any time. Each request carries an `id` you choose, a `method` and its `params`:
@@ -547,7 +601,7 @@ Adds types and addresses to the connection. Subscriptions add up: each call merg
 | Param | Required | Description |
 | ----- | -------- | ----------- |
 | `types` | Yes | The types to add. |
-| `addresses` | For `accounts` and `user_transactions` | The addresses to watch. |
+| `addresses` | For `accounts`, `user_transactions` and `logs` | The addresses to watch. |
 
 ```json
 {
@@ -562,10 +616,10 @@ Adds types and addresses to the connection. Subscriptions add up: each call merg
 
 The reply is `{"id": "4", "data": "subscribed"}`.
 
-Types and addresses pair up only inside one call. The addresses in a call get the `accounts` and `user_transactions` types named in that same call, and nothing else:
+Types and addresses pair up only inside one call. The addresses in a call get the `accounts`, `user_transactions` and `logs` types named in that same call, and nothing else:
 
 - A later call with only `"types": ["user_transactions"]` and no addresses does not reach the addresses you already watch. To add a type to them, send the type and the addresses again.
-- A call with addresses but neither `accounts` nor `user_transactions` in `types` ignores the addresses. The reply is still `subscribed`.
+- A call with addresses but none of `accounts`, `user_transactions` or `logs` in `types` ignores the addresses. The reply is still `subscribed`.
 
 The same rule applies to the subscription message that opens the connection.
 
@@ -576,7 +630,7 @@ Removes types and addresses from the connection, and leaves the rest untouched.
 | Param | Required | Description |
 | ----- | -------- | ----------- |
 | `types` | Yes | The types to remove. |
-| `addresses` | For `accounts` and `user_transactions` | The addresses to stop watching. |
+| `addresses` | For `accounts`, `user_transactions` and `logs` | The addresses to stop watching. |
 
 ```json
 {
@@ -586,7 +640,7 @@ Removes types and addresses from the connection, and leaves the rest untouched.
 }
 ```
 
-The reply is `{"id": "5", "data": "unsubscribed"}`. For an address, only the named type is removed: an address watched for both `accounts` and `user_transactions` keeps the other one.
+The reply is `{"id": "5", "data": "unsubscribed"}`. For an address, only the named type is removed: an address watched for several of `accounts`, `user_transactions` and `logs` keeps the others.
 
 ### Errors
 
@@ -597,7 +651,7 @@ The reply is `{"id": "5", "data": "unsubscribed"}`. For an address, only the nam
 | Error | Cause |
 | ----- | ----- |
 | `subscribed_types must not be empty` | `subscribed_types` is missing, empty or misspelled. |
-| `invalid subscription type: ...` | A type is not one of the four above. Note the plural in `blocks` and `transactions`. |
+| `invalid subscription type: ...` | A type is not one of the five above. Note the plural in `blocks` and `transactions`. |
 | `too many addresses in a single subscribe` | More than 10,000 addresses in the message. |
 | `subscription address exceeds the maximum length of 62 bytes` | An entry in `addresses` is longer than a `klv1...` address. |
 | `address subscription budget reached` | The connections from your IP address (for IPv6, your /56 network), or all connections on the node, already watch the maximum number of addresses. |
