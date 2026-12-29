@@ -138,8 +138,8 @@ The address caps per IP and node-wide, and the subscribe rate limit, are new in 
 <Note>
 **Behind a reverse proxy, every client shares the proxy's IP**, so `webSocketConnectionsPerIP` will
 throttle all of them together. Raise it — or set it to `0` and enforce per-client limits at the proxy
-instead. All of them also share one `webSocketMaxAddressesPerIP` budget, which applies from v1.7.23 even with
-an older `config.yaml`. That cap can't be turned off with `0`, which means the default of 100,000: raise it,
+instead. All of them also share one `webSocketMaxAddressesPerIP` budget, which applies from v1.7.23 even when
+`config.yaml` has no entry for it. That cap can't be turned off with `0`, which means the default of 100,000: raise it,
 up to `webSocketMaxTotalAddresses`.
 </Note>
 
@@ -174,7 +174,7 @@ Two settings in `config.yaml` decide when this happens:
 
 A client that gets `system_busy` should wait and send the request again. If your own tools get it often from your own node, lower their concurrency before raising the limits: `querying.numConcurrentVMs` is `1` in the package, so contract queries run one at a time.
 
-These limits are new in v1.7.23. In earlier versions `/vm/*` had no cap per route and a query waited for the query VM with no time limit, so long-running queries from one client could keep every other client's contract queries waiting. See the advisory [GHSA-9r6w-9q24-rcqc](https://github.com/klever-io/klever-go/security/advisories/GHSA-9r6w-9q24-rcqc). The `endpointsThrottlers` entries for `/transaction/:hash` and `/transaction/send` were also not applied before v1.7.23. The caps per route come from the configuration package: a node upgraded to v1.7.23 without the new package has no cap on `/vm/*` and `/transaction/simulate`, only the bounded wait. From the same version, transaction simulations and contract queries no longer delay the node's own block processing.
+These limits are new in v1.7.23. In earlier versions `/vm/*` had no cap per route and a query waited for the query VM with no time limit, so long-running queries from one client could keep every other client's contract queries waiting. See the advisory [GHSA-9r6w-9q24-rcqc](https://github.com/klever-io/klever-go/security/advisories/GHSA-9r6w-9q24-rcqc). The `endpointsThrottlers` entries for `/transaction/:hash` and `/transaction/send` were also not applied before v1.7.23. The caps per route come from the configuration package: a node on v1.7.23 whose `config.yaml` has no entries for them has no cap on `/vm/*` and `/transaction/simulate`, only the bounded wait. A `config.yaml` carried over from an earlier release needs more than those entries: v1.7.23 refuses to start on a key it doesn't know, so apply the key changes in the [v1.7.23 release notes](https://github.com/klever-io/klever-go/releases/tag/v1.7.23) first. From the same version, transaction simulations and contract queries no longer delay the node's own block processing.
 
 ## Checklist
 

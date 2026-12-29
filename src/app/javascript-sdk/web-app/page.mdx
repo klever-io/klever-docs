@@ -360,6 +360,8 @@ await wallet.sendTransaction(
 const result = decoder.decodeFunctionResults('balanceOf', returnData)
 ```
 
+Passing `txData` needs `@klever/connect-wallet` 0.3.0 or later. Earlier versions ignore it and send the invoke without its call data.
+
 In TypeScript, an invoke's `address` is a `KleverAddress`: wrap a plain string with `createKleverAddress()` from [@klever/connect-core](/javascript-sdk/connect-packages/connect-core).
 
 `Contract` from `@klever/connect-contracts` does all of this from the ABI in one call: `await contract.transfer('klv1recipient...', 1000n)`.

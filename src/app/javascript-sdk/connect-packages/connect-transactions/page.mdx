@@ -608,7 +608,8 @@ try {
 ```typescript
 async function safeTransfer(provider, sender, receiver, amount: bigint) {
   const balance = await provider.getBalance(sender)
-  const estimatedFee = 600000n
+  // What a one-contract KLV transfer without data costs on mainnet: kAppFee + bandwidthFee
+  const estimatedFee = 3000000n
 
   if (balance < amount + estimatedFee) {
     throw new Error(`Insufficient balance. Have: ${balance}, Need: ${amount + estimatedFee}`)
