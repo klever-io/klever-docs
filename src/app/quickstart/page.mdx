@@ -47,12 +47,12 @@ console.log('Transaction hash:', result.hash)
 
 For React dApps and browser-based integrations. Connects to the Klever Extension wallet or mobile wallet, with ready-to-use React hooks.
 
-```typescript
+```tsx
 import { parseKLV } from '@klever/connect'
-import { useKlever, useTransaction } from '@klever/connect-react'
+import { KleverProvider, useKlever, useTransaction } from '@klever/connect-react'
 
-function App() {
-  const { connect, isConnected, address } = useKlever()
+function SendButton() {
+  const { connect, isConnected, error } = useKlever()
   const { sendKLV, isLoading } = useTransaction()
 
   const handleSend = async () => {
@@ -60,11 +60,28 @@ function App() {
     console.log('Transaction hash:', result.hash)
   }
 
-  return isConnected
-    ? <button onClick={handleSend} disabled={isLoading}>Send 10 KLV</button>
-    : <button onClick={connect}>Connect Wallet</button>
+  if (!isConnected) {
+    return (
+      <>
+        <button onClick={connect}>Connect Wallet</button>
+        {error && <p>{error.message}</p>}
+      </>
+    )
+  }
+
+  return <button onClick={handleSend} disabled={isLoading}>Send 10 KLV</button>
+}
+
+function App() {
+  return (
+    <KleverProvider config={{ network: 'mainnet' }}>
+      <SendButton />
+    </KleverProvider>
+  )
 }
 ```
+
+The hooks only work inside `KleverProvider`: without it, `useKlever()` throws. `error` holds the reason a connection failed, for example when the Klever Extension is not installed. In the Next.js App Router, put `'use client'` at the top of the file.
 
 `parseKLV()` returns a bigint, which the Klever Extension accepts only from `@klever/connect-wallet` 0.3.0. With an earlier version, pass `Number(parseKLV('10'))`.
 
