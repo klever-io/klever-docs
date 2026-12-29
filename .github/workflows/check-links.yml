@@ -8,6 +8,23 @@ on:
     paths:
       - '**/*.mdx'
       - '**/*.md'
+      # Links that are not in the pages' text: the sidebar
+      # (src/consts/navigation.ts) and components (src/components/*.tsx),
+      # whose dead links show on every page, and the MDX plugins that render
+      # the pages (src/mdx/*.mjs, wired in next.config.mjs), plus
+      # mdx-components.tsx, which maps components into the MDX pages. The
+      # redirect sources in next.config.mjs are not checked: no page links
+      # to them.
+      - 'src/**/*.ts'
+      - 'src/**/*.tsx'
+      - 'src/**/*.mjs'
+      - 'next.config.mjs'
+      - 'mdx-components.tsx'
+      # Images and other files the pages link to.
+      - 'public/**'
+      # A change to the check itself runs it too.
+      - '.github/workflows/check-links.yml'
+      - '.lycheeignore'
 
 permissions:
   contents: read
@@ -37,7 +54,40 @@ jobs:
       - name: Start server
         run: |
           pnpm start &
-          sleep 10  # Wait for server to start
+          # Wait until the server answers (up to about a minute).
+          curl --silent --fail --output /dev/null \
+            --retry 60 --retry-delay 1 --retry-all-errors \
+            http://localhost:3000
+
+      # lychee does not crawl: it checks the links on the pages it is given.
+      # Every page is prerendered, so the build's prerender manifest lists
+      # all of them, and a new page is checked without editing this file.
+      # The site has no sitemap, and the .mdx sources would miss what readers
+      # see (navigation, links built by components, redirects), so the pages
+      # are read from the running server.
+      - name: List the site's pages
+        run: |
+          mkdir -p lychee
+          node -e '
+            const { routes } = require("./.next/prerender-manifest.json");
+            // Pages have a dataRoute (their RSC payload); files such as
+            // /favicon.ico do not. Some pages end in a dot too (/node.js).
+            const pages = Object.entries(routes)
+              .filter(([, route]) => route.dataRoute)
+              .map(([path]) => path)
+              .filter((path) => path !== "/_not-found")
+              .filter((path) => !/^\/api(\/|$)/.test(path));
+            if (pages.length === 0) {
+              console.error("No pages found in .next/prerender-manifest.json");
+              process.exit(1);
+            }
+            for (const page of pages.sort()) {
+              console.log(`http://localhost:3000${page}`);
+            }
+          ' > lychee/pages.txt
+          pages=$(wc -l < lychee/pages.txt)
+          echo "Checking the links on ${pages} pages"
+          echo "Links checked on **${pages} pages** (listed in the link-checker-report artifact)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check for broken links
         id: lychee
@@ -45,21 +95,24 @@ jobs:
         # On v1 lychee exited on the unknown --exclude-tel flag and the step
         # still passed, so links were never actually checked. On v2 it checks
         # them: mail and tel links are skipped by default (--exclude-mail is
-        # gone, --exclude-tel never existed) and --base is now --base-url.
+        # gone, --exclude-tel never existed).
         # Broken links stay non-blocking as before: v2 defaults fail and
         # failIfEmpty to true, so both are set to false (the last step still
-        # fails the job when lychee itself errors). It checks the links
-        # on the home page only; lychee does not crawl the other pages.
+        # fails the job when lychee itself errors).
+        # The inputs are the page URLs, so relative links resolve against
+        # each page and need no --base-url. Links inside code blocks are not
+        # checked (no --include-verbatim): the samples use placeholder hosts.
+        # Hosts that block bots are skipped in .lycheeignore.
         # The exclude is anchored so it skips /api routes but not /api-and-sdk
         # (args go through eval in the action, hence the single quotes).
         with:
           args: >
             --verbose
             --no-progress
-            --base-url http://localhost:3000
+            --max-concurrency 32
             --exclude '^http://localhost:3000/api(/|$)'
             --accept 200,204,301,302,303
-            http://localhost:3000
+            --files-from lychee/pages.txt
           fail: false
           failIfEmpty: false
         env:
@@ -71,8 +124,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: link-checker-report
-          # lychee-action writes its report here (also the v1 default).
-          path: lychee/out.md
+          # lychee-action writes its report here (also the v1 default);
+          # pages.txt is the list of pages whose links were checked.
+          path: |
+            lychee/out.md
+            lychee/pages.txt
 
       # fail: false keeps broken links (lychee exit code 2) advisory, but it
       # would also hide a bad flag or config (exit codes 1 and 3) and leave

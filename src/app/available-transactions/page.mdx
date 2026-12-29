@@ -30,3 +30,5 @@ All available transactions:
 | 24 | [ITO Trigger](/contract-details#ito-trigger)   |
 
 A transaction that the pool accepts and that is refused when it executes is still included in a block, with status `fail`. Its receipts include an `Error` receipt that names the check that failed. A transaction the pool refuses, for example because the fee is not covered or the nonce is out of range, never reaches a block. See [Failed transactions](/exchange-integration#failed-transactions).
+
+The pool also refuses, with `invalid transaction`, a transaction sent by an account the network has frozen. These accounts are a fixed list in the node's code, and are not related to the [Freeze](/contract-details#freeze) contract. From the FixAuditChangesV7 epoch (6424 on mainnet), a block can't include such a transaction either, so the account pays no fee and its nonce doesn't change.

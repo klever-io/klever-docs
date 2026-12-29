@@ -29,7 +29,7 @@ console.log('Transaction hash:', result.hash)
 
 // Wait for confirmation
 const confirmed = await provider.waitForTransaction(result.hash)
-console.log('Confirmed in block:', confirmed?.blockNum)
+console.log('Status:', confirmed?.status, 'in block', confirmed?.blockNum)
 ```
 
 ## Where to go next
