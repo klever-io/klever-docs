@@ -14,6 +14,12 @@ Get started building with the Klever JavaScript SDK — a unified interface for 
 npm install @klever/connect
 ```
 
+The Web App sample below also needs the React hooks:
+
+```bash
+npm install @klever/connect-react
+```
+
 ## Node.js
 
 For backend services, CLI tools, scripts, and server-side signing. Uses a private key or PEM file directly — no browser extension required.
@@ -42,8 +48,8 @@ console.log('Transaction hash:', result.hash)
 For React dApps and browser-based integrations. Connects to the Klever Extension wallet or mobile wallet, with ready-to-use React hooks.
 
 ```typescript
-import { KleverProvider, useKlever, useTransaction } from '@klever/connect'
-import { parseKLV } from '@klever/connect-core'
+import { parseKLV } from '@klever/connect'
+import { useKlever, useTransaction } from '@klever/connect-react'
 
 function App() {
   const { connect, isConnected, address } = useKlever()
