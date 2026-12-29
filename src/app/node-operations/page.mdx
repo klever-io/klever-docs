@@ -641,6 +641,8 @@ When the release notes say the config package changed, download the new package 
 
 v1.7.23 fixes these published security advisories. Every earlier version is affected: upgrade to v1.7.23 or later.
 
+**Update the configuration before you upgrade.** v1.7.23 refuses to start when `config.yaml`, `api.yaml`, `external.yaml` or `enableEpochs.yaml` has a key it doesn't know or a misspelled one, or when a gas schedule file has a misspelled or missing cost. A configuration carried over from an earlier release has such keys. Before you recreate the container, download the new configuration package, or apply the key changes listed under Upgrade Notes in the [v1.7.23 release notes](https://github.com/klever-io/klever-go/releases/tag/v1.7.23). Otherwise the node exits at start-up, and a validator stays offline until the configuration is fixed.
+
 | Advisory | Severity | What changed |
 | -------- | -------- | ------------ |
 | [GHSA-p762-f3w5-2mj5](https://github.com/klever-io/klever-go/security/advisories/GHSA-p762-f3w5-2mj5) | Medium | A transaction the node requested from a peer must pass the signature and permission checks before it enters the transaction pool. |
